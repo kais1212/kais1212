@@ -169,35 +169,36 @@ const Core = (() => {
   // Des haltères de 12,5 ou 25 kg déjà notés montrent une salle qui va de 2,5 en 2,5 et non de 2 en 2
   const byHalf = hist => hist.some(h => h.sets?.some(({ kg }) => kg % 2.5 === 0 && (kg % 1 || kg > 10 && kg % 2)));
   const step = (ex, kg, hist) => ex.kind === 'd' ? (byHalf(hist) ? 2.5 : kg < 10 ? 1 : 2) : ex.kind !== 'c' && kg >= 100 && LEGS.includes(ex.g) ? 5 : 2.5;
+  const reps = n => `${n} répétition${n > 1 ? 's' : ''}`;
   // Double progression : d'abord les répétitions, ensuite la charge. hist : du plus récent au plus ancien { d, sets, rir, deload }
   function nextLoad(ex, hist, o = {}) {
     const h = hist.filter(s => s.sets?.length && !s.deload), last = h[0], body = ex.kind === 'c', rir = ex.rir;
-    if (!last) return { kg: null, reps: ex.lo, why: body ? `Première fois : arrête-toi ${rir} rép. avant l’échec` : `Première fois : prends une charge qui te laisse ${rir} rép. en réserve` };
+    if (!last) return { kg: null, reps: ex.lo, why: body ? `Première fois : arrête-toi ${reps(rir)} avant l’échec` : `Première fois : prends une charge qui te laisse ${reps(rir)} en réserve` };
     const kg = Math.max(...last.sets.map(s => s.kg)), top = last.sets.filter(s => s.kg === kg), low = Math.min(...top.map(s => s.reps)), was = last.rir ?? rir;
     const st = step(ex, kg, hist), down = v => Math.max(ex.kind === 'b' ? Math.min(20, kg) : 0, Math.floor(v / st + 1e-6) * st), fit = r => clamp(Math.round(r), ex.lo, ex.hi);
     const best = kg * (1 + (low + was) / 30); // charge maximale estimée, réserve comprise
     if (o.deload) return { kg: down(kg * .85), reps: ex.lo, why: kg ? 'Décharge : 15 % de moins, tu récupères' : 'Décharge : reste loin de l’échec, tu récupères' };
     const seen = hist.find(s => s.sets?.length), away = o.today && seen.d ? gap(seen.d, o.today) : 0; // la séance de décharge compte aussi
-    if (away >= 28) return { kg: down(kg * .9), reps: ex.lo, why: `${away} jours sans cet exercice : reprends ${kg ? '10 % plus léger' : 'en bas de la fourchette'}` };
+    if (away >= 28) return { kg: down(kg * .9), reps: ex.lo, why: `${away} jours sans cet exercice : reprends ${kg ? '10 % plus léger' : 'avec moins de répétitions'}` };
     const next = low + 1 + was - rir, up = 30 * (best / (kg + st) - 1) - rir; // répétitions attendues : à la même charge, puis au poids suivant
     // De 10 à 12 kg, il y a 20 % d'écart : quelques répétitions de plus d'abord, sinon la séance suivante échoue. Trois séances de suite en haut : on monte quand même
     const held = h.length > 2 && h.slice(0, 3).every(s => s.sets.every(q => q.kg === kg && q.reps >= ex.hi)), far = !body && st / kg > .08 && up < ex.lo && low < ex.hi + 5 && !held;
     // Toutes les séries en haut de la fourchette, avec une répétition de tolérance sur l'ensemble
     if (low >= ex.hi || top.length > 2 && low === ex.hi - 1 && top.filter(s => s.reps < ex.hi).length === 1) {
       if (o.light) return { kg, reps: ex.hi, why: 'Petite forme : garde la charge, tu monteras la prochaine fois' };
-      if (top.length < 2) return { kg, reps: ex.hi, why: `Réussis ${ex.hi} rép. sur deux séries pour monter la charge` };
-      if (!kg) return { kg: 0, reps: ex.hi, why: 'Haut de fourchette atteint : ajoute du lest ou ralentis la descente' };
+      if (top.length < 2) return { kg, reps: ex.hi, why: `Réussis ${reps(ex.hi)} sur deux séries pour monter la charge` };
+      if (!kg) return { kg: 0, reps: ex.hi, why: 'Toutes tes séries sont réussies : ajoute du lest ou ralentis la descente' };
       if (far) return { kg, reps: Math.max(ex.lo, next), why: `Même charge : +${fr(st)} kg serait trop d’un coup, gagne encore des répétitions` };
-      return { kg: kg + st, reps: body ? ex.lo : fit(up), why: `Haut de fourchette atteint : +${fr(st)} kg` };
+      return { kg: kg + st, reps: body ? ex.lo : fit(up), why: `Toutes tes séries sont réussies : +${fr(st)} kg` };
     }
     const missed = s => Math.min(...s.sets.map(x => x.reps)) < ex.lo, twice = missed(last) && h[1] && missed(h[1]);
     if (kg && (next < ex.lo || twice)) {
       const to = body ? Math.max(0, kg - st) : Math.min(down(best / (1 + (ex.lo + 1 + rir) / 30)), down(kg - st));
-      return { kg: to, reps: Math.min(ex.hi, ex.lo + 1), why: twice ? 'Deux séances sous la fourchette : charge réduite' : was < rir ? `Charge réduite pour garder ${rir} rép. en réserve` : 'Sous la fourchette la dernière fois : charge réduite' };
+      return { kg: to, reps: Math.min(ex.hi, ex.lo + 1), why: twice ? 'Deux séances trop lourdes : charge réduite' : was < rir ? `Charge réduite pour garder ${reps(rir)} en réserve` : 'Trop lourd la dernière fois : charge réduite' };
     }
     if (o.light) return { kg, reps: fit(next - 1), why: 'Petite forme : même charge, sans chercher à progresser' };
     const same = body && !kg ? '' : 'Même charge, '; // sans lest, il n'y a pas de charge à garder
-    return { kg, reps: fit(next), why: next > low ? (same ? same + 'au' : 'Au') + ' moins une répétition de plus' : (same || 'Mêmes répétitions, ') + `en gardant ${rir} rép. en réserve` };
+    return { kg, reps: fit(next), why: next > low ? (same ? same + 'au' : 'Au') + ' moins une répétition de plus' : (same || 'Mêmes répétitions, ') + `en gardant ${reps(rir)} en réserve` };
   }
   // Fin de séance : le tapis, incliné seulement quand les jambes sont fraîches et que rien ne demande de lever le pied
   function tread(s, o = {}) {
@@ -346,6 +347,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - 3 * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
