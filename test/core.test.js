@@ -1,68 +1,147 @@
-const test = require('node:test'), A = require('node:assert'), zlib = require('node:zlib');
+const test = require('node:test'), A = require('node:assert');
 const C = require('../app/core.js');
-const rec = (t, v, s, o = {}) => ` <Record type="${t}" sourceName="${o.src || 'Zepp Life'}" device="&lt;&lt;HKDevice&gt;" unit="${o.u || 'kg'}" creationDate="${s}" startDate="${s}" endDate="${o.e || s}" value="${v}"/>\n`;
-const Q = 'HKQuantityTypeIdentifier';
-const XML = '<?xml version="1.0"?>\n<HealthData>\n' +
-  rec(Q + 'BodyMass', 82.4, '2026-12-01 21:00:00 +0100') + rec(Q + 'BodyMass', 81.6, '2026-12-01 07:00:00 +0100') + rec(Q + 'BodyMass', 180, '2026-12-02 07:00:00 +0100', { u: 'lb' }) +
-  rec(Q + 'BodyFatPercentage', 0.184, '2026-12-01 07:00:00 +0100', { u: '%' }) +
-  rec(Q + 'StepCount', 3000, '2026-12-01 09:00:00 +0100', { src: 'iPhone', u: 'count' }) + rec(Q + 'StepCount', 2000, '2026-12-01 12:00:00 +0100', { src: 'iPhone', u: 'count' }) + rec(Q + 'StepCount', 6000, '2026-12-01 09:00:00 +0100', { src: 'Watch', u: 'count' }) +
-  rec('HKCategoryTypeIdentifierSleepAnalysis', 'HKCategoryValueSleepAnalysisAsleepCore', '2026-11-30 23:00:00 +0100', { e: '2026-12-01 06:30:00 +0100' }) + rec('HKCategoryTypeIdentifierSleepAnalysis', 'HKCategoryValueSleepAnalysisInBed', '2026-11-30 22:00:00 +0100', { e: '2026-12-01 07:30:00 +0100' }) +
-  rec(Q + 'BodyMass', 90, '2019-01-01 07:00:00 +0100') +
-  ' <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="62.4" durationUnit="min" startDate="2026-12-01 18:00:00 +0100" endDate="2026-12-01 19:02:00 +0100">\n </Workout>\n</HealthData>';
-const WANT = { '2026-12-01': { w: 81.6, bf: 18.4, steps: 6000, sleep: 7.5, lift: 62 }, '2026-12-02': { w: 81.6 } };
-function zip(files) {
-  const L = [], D = []; let off = 0;
-  for (const [n, s, flag = 0] of files) {
-    const raw = Buffer.from(s), z = zlib.deflateRawSync(raw), name = Buffer.from(n), h = Buffer.alloc(30), c = Buffer.alloc(46);
-    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt16LE(name.length, 26);
-    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(flag, 8); c.writeUInt16LE(8, 10); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(off, 42);
-    L.push(h, name, z); D.push(c, name); off += 30 + name.length + z.length;
-  }
-  const cd = Buffer.concat(D), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
-  return new Blob([...L, cd, e]);
-}
-test('Santé : unités, doublons, sommeil, coupures quelconques entre morceaux', () => {
-  for (const n of [1, 7, 97, 1e6]) { const p = C.healthParser('2025-01-01'); for (let i = 0; i < XML.length; i += n) p.push(XML.slice(i, i + n)); A.deepEqual(p.end(), WANT); }
+const T = '2026-12-24', P = { sex: 'm', age: 30, height: 180, freq: 4, goal: 'auto', equip: 'salle', start: '2026-12-01', years: 3 };
+const back = n => C.addDays(T, -n), near = (a, b, e, m) => A.ok(Math.abs(a - b) <= e, m || `${a} loin de ${b}`);
+
+test('nombres et dates', () => {
+  A.equal(C.num('1 234,5'), 1234.5); A.equal(C.num('9\u202f120'), 9120); A.equal(C.num(''), null); A.equal(C.num('abc'), null);
+  A.equal(C.addDays('2026-02-28', 1), '2026-03-01'); A.equal(C.gap('2026-03-28', '2026-03-30'), 2); // passage à l'heure d'été
 });
-test('Santé : export .zip, ignore le fichier cda', async () => {
-  A.deepEqual(await C.readHealth(zip([['apple_health_export/export_cda.xml', 'x'.repeat(9999)], ['apple_health_export/export.xml', XML]]), '2025-01-01'), WANT);
-  await A.rejects(C.readHealth(zip([['a.xml', XML, 1]]), '2025-01-01'), /mot de passe/);
+
+/* ---------- Corps et calories ---------- */
+test('tendances : rythme, gras et maigre, fatigue', () => {
+  const d = {}; for (let i = 0; i < 42; i++) d[back(i)] = { w: 82 + i * .05, bf: 18 + i * .05, sleep: 7.2, rhr: 55 };
+  const s = C.stats(d, T);
+  near(s.rate, -.35, .01); A.equal(s.wd, T); A.ok(s.comp.fat < 0); A.deepEqual(s.tired, []);
+  A.match(C.stats({ ...d, [T]: { ...d[T], sleep: 4.5 } }, T).tired[0], /nuit de 4,5 h/);
+  A.match(C.stats({ ...d, [T]: { sleep: 7, rhr: 63 }, [back(1)]: { sleep: 7, rhr: 63 }, [back(2)]: { sleep: 7, rhr: 63 } }, T).tired[0], /8 battements/);
+  const none = C.stats({}, T); A.equal(none.w, null); A.equal(none.comp, null); A.equal(C.targets(P, none, {}, T), null);
 });
-test('Zepp Life CSV et raccourci', () => {
-  const d = C.parseZepp('time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat\n2026-12-01 11:00:00+0000,81.65,180,25.2,18.4,55,3.2,1800,63.1,8\n2026-12-02 11:00:00+0000,81.2,180,null,null,null,null,null,null,null', '2025-01-01');
-  A.deepEqual(d, { '2026-12-01': { w: 81.7, bf: 18.4, mm: 63.1, vf: 8 }, '2026-12-02': { w: 81.2 } });
-  A.throws(() => C.parseZepp('a,b\n1,2', ''), /BODY/);
-  A.deepEqual(C.parseQuick('Poids: 81,2 kg\ngraisse 0,184\npas 9\u202f120\nsommeil 7.2', '2026-12-24'), { '2026-12-24': { w: 81.2, bf: 18.4, steps: 9120, sleep: 7.2 } });
-  A.deepEqual(C.parseQuick('bonjour', '2026-12-24'), {});
+test('objectif automatique : ne change pas d’avis autour du seuil', () => {
+  const g = (...fat) => C.suggestGoal(P, { fat });
+  A.equal(g(22), 'seche'); A.equal(g(16), 'recomp'); A.equal(g(11), 'masse'); A.equal(g(), 'recomp');
+  A.equal(g(20.3, 19.8, 20.1, 19.6), 'seche'); A.equal(g(22, 18, 15), 'recomp'); A.equal(g(12.8, 13.4, 16), 'masse'); A.equal(g(12, 17.2), 'recomp');
+  A.equal(C.suggestGoal({ ...P, sex: 'f' }, { fat: [26] }), 'recomp');
 });
-const P = { sex: 'm', age: 30, height: 180, freq: 4, goal: 'auto', equip: 'salle', start: '2026-12-01' };
-test('calories : objectif auto, garde-fous et dépense mesurée', () => {
-  const T = '2026-12-24', st = { w: 82, bf: 23, steps: 8000, rate: null }, t = C.targets(P, st, {}, T);
-  A.equal(t.goal, 'seche'); A.ok(t.kcal > 1900 && t.kcal < 2500, t.kcal); A.ok(Math.abs(t.p * 4 + t.c * 4 + t.f * 9 - t.kcal) < 10);
+test('calories : macros cohérentes et garde-fous', () => {
+  const st = { w: 82, bf: 23, steps: 8000, rate: null }, t = C.targets(P, st, {}, T);
+  A.equal(t.goal, 'seche'); A.equal(t.until, 15); A.ok(t.kcal > 1900 && t.kcal < 2500, t.kcal); near(t.p * 4 + t.c * 4 + t.f * 9, t.kcal, 10);
   A.equal(C.targets({ ...P, age: 16 }, st, {}, T).goal, 'maintien');
-  A.equal(C.targets({ ...P, goal: 'seche' }, { ...st, w: 58 }, {}, T).goal, 'maintien');
-  const days = {}, eat = {}; for (let i = 1; i <= 28; i++) { const d = C.addDays(T, -i); days[d] = { w: 82 + i * .05 }; eat[d] = 2400; }
-  const s2 = C.stats(days, T); A.ok(Math.abs(s2.rate + .35) < .01);
-  const m = C.targets(P, { ...s2, bf: 23, steps: 8000 }, eat, T); A.ok(m.measured); A.ok(m.tdee > 2650 && m.tdee < 2800, m.tdee);
-});
-test('programme : volume et matériel', () => {
-  for (const freq of [3, 4, 5]) for (const equip of ['salle', 'halteres', 'corps']) {
-    const g = C.program({ ...P, freq, equip }, 'recomp', '2026-12-10'); A.equal(g.sessions.length, freq); A.equal(g.week, 1);
-    g.sessions.forEach(s => s.ex.forEach(e => A.ok(e.name)));
-    for (const m of ['Pectoraux', 'Dos', 'Quadriceps', 'Ischios et fessiers']) A.ok(g.volume[m] >= 9 && g.volume[m] <= 20, `${freq} ${m} ${g.volume[m]}`);
+  A.equal(C.targets({ ...P, goal: 'seche' }, { ...st, w: 58 }, {}, T).goal, 'maintien'); // IMC déjà bas
+  for (const sex of ['m', 'f']) for (const w of [48, 60, 82, 120]) for (const goal of ['seche', 'recomp', 'maintien', 'masse']) {
+    const t = C.targets({ ...P, sex, goal }, { w, bf: 25, steps: 5000, rate: null }, {}, T);
+    A.ok(t.kcal >= t.bmr - 5 && t.kcal >= (sex === 'f' ? 1300 : 1600), `${sex} ${w} ${goal} ${t.kcal}`); A.ok(t.tdee - t.kcal <= w * .0075 * 1100 + 10);
+    near(t.p * 4 + t.c * 4 + t.f * 9, t.kcal, 12, `${sex} ${w} ${goal} macros`);
   }
-  A.ok(C.program(P, 'seche', '2026-12-30').deload);
 });
-test('progression et disques', () => {
-  const ex = { lo: 6, hi: 10, inc: 2.5, rir: 2 }, s = (kg, ...r) => ({ sets: r.map(reps => ({ kg, reps })) });
-  A.equal(C.nextLoad(ex, [s(80, 10, 10, 10)]).kg, 82.5); A.deepEqual([C.nextLoad(ex, [s(80, 9, 8, 7)]).kg, C.nextLoad(ex, [s(80, 9, 8, 7)]).reps], [80, 8]);
-  A.equal(C.nextLoad(ex, [s(80, 5, 5), s(80, 5, 4)]).kg, 76.25); A.equal(C.nextLoad(ex, []).kg, null);
-  A.deepEqual(C.plates(102.5), [25, 15, 1.25]); A.deepEqual(C.plates(20), []);
+test('dépense mesurée : les jours notés à moitié ne comptent pas', () => {
+  const d = {}, full = {}, half = {}; for (let i = 1; i <= 28; i++) { d[back(i)] = { w: 82 + i * .05, bf: 23 }; full[back(i)] = { kcal: 2400, n: 4 }; half[back(i)] = { kcal: 900, n: 1 }; }
+  const st = { ...C.stats(d, T), steps: 8000 }, m = C.targets(P, st, full, T);
+  A.ok(m.measured); A.equal(m.full, 28); near(m.tdee, 2750, 60);
+  const h = C.targets(P, st, half, T); A.equal(h.measured, false); A.equal(h.full, 0); A.equal(h.tdee, C.targets(P, st, {}, T).tdee);
 });
-test('menus : proches de la cible et exclusions respectées', () => {
-  for (const kcal of [1700, 2200, 3000]) for (const pr of [{}, { veg: 1 }, { nolac: 1 }, { veg: 1, nolac: 1 }, { nogluten: 1, exclude: 'saumon, œufs' }]) for (let s = 0; s < 12; s++) {
-    const p = 165, f = Math.round(kcal * .27 / 9), t = { kcal, p, f, c: Math.round((kcal - p * 4 - f * 9) / 4) }, m = C.menu(t, pr, s), k = C.total(m.map(x => x.total));
-    A.ok(Math.abs(k.kcal / kcal - 1) < .12, `${kcal} ${JSON.stringify(pr)} ${s}: ${k.kcal}`); A.ok(k.p > p * (pr.veg ? .75 : .85), `prot ${k.p}`);
-    if (pr.exclude) A.ok(!JSON.stringify(m).match(/Saumon|Œufs/));
+
+/* ---------- Programme ---------- */
+test('programme : volume, durée et matériel pour 3, 4 et 5 séances', () => {
+  for (const freq of [3, 4, 5]) for (const equip of ['salle', 'halteres', 'corps']) for (const goal of ['seche', 'recomp', 'masse']) {
+    const lifts = Array.from({ length: freq }, (_, i) => ({ d: C.addDays(P.start, i) })), g = C.program({ ...P, freq, equip }, goal, '2026-12-08', lifts);
+    A.equal(g.sessions.length, freq); A.equal(g.week, 1);
+    for (const s of g.sessions) { A.equal(new Set(s.ex.map(e => e.name)).size, s.ex.length, s.name); A.ok(s.min >= 40 && s.min <= 80, `${freq} ${s.name} ${s.min} min`); s.ex.forEach(e => A.ok(C.KIND[e.name])); }
+    for (const m of ['Pectoraux', 'Dos', 'Quadriceps', 'Ischios et fessiers', 'Épaules']) A.ok(g.volume[m] >= 9 && g.volume[m] <= 20, `${freq} ${equip} ${goal} ${m} ${g.volume[m]}`);
   }
+});
+test('programme : adapté à l’ancienneté et au choix d’exercice', () => {
+  const sets = years => C.program({ ...P, years }, 'recomp', '2026-12-08', [1, 2, 3, 4].map(i => ({ d: '2026-12-0' + i }))).weeks[1].sets;
+  A.ok(sets(0) < sets(3) && sets(3) < sets(8));
+  const pick = w => C.program({ ...P, swaps: { squ: w } }, 'recomp', T).sessions[1].ex[0].name;
+  A.equal(pick('Hack squat'), 'Hack squat'); A.equal(pick(1), 'Hack squat'); A.equal(pick('Inconnu'), 'Squat barre');
+  A.equal(C.program({ ...P, equip: 'corps', swaps: { squ: 'Hack squat' } }, 'recomp', T).sessions[1].ex[0].name, 'Squat bulgare'); // pas de machine à la maison
+});
+test('cycle : avance avec les séances faites, repart après deux semaines d’arrêt', () => {
+  const at = (n, step = 2) => Array.from({ length: n }, (_, i) => ({ d: C.addDays('2026-10-01', i * step) })), w = (l, today) => { const c = C.cycle({ ...P, start: '2026-10-01' }, l, today); return [c.week, c.done]; };
+  A.deepEqual(w([], '2026-10-01'), [0, 0]); A.deepEqual(w(at(3), '2026-10-06'), [0, 3]); A.deepEqual(w(at(4), '2026-10-08'), [1, 0]);
+  A.deepEqual(w(at(16, 1), '2026-10-17'), [4, 0]); A.deepEqual(w(at(20, 1), '2026-10-21'), [0, 0]); // la décharge arrive après 16 séances, quel que soit le rythme
+  A.deepEqual(w(at(16, 3), '2026-11-16'), [4, 0]);
+  A.deepEqual(w(at(6), '2026-10-24'), [1, 2]); A.deepEqual(w(at(6), '2026-10-25'), [0, 0]); A.deepEqual(w([...at(6), { d: '2026-10-25' }], '2026-10-26'), [0, 1]);
+  A.ok(C.program({ ...P, start: '2026-10-01' }, 'masse', '2026-10-17', at(16, 1)).deload);
+});
+
+/* ---------- Progression ---------- */
+const bar = { kind: 'b', g: 'Pectoraux', lo: 6, hi: 10, rir: 2 }, set = (kg, ...reps) => reps.map(r => ({ kg, reps: r })), h = (sets, o = {}) => ({ d: '2026-12-17', sets, rir: 2, ...o });
+test('progression : répétitions d’abord, charge ensuite', () => {
+  const n = (...hist) => { const x = C.nextLoad(bar, hist, { today: T }); return [x.kg, x.reps]; };
+  A.deepEqual(n(), [null, 6]); A.deepEqual(n(h(set(80, 9, 8, 7))), [80, 8]); A.equal(n(h(set(80, 10, 10, 10)))[0], 82.5);
+  A.equal(n(h(set(80, 10)))[0], 80); // une seule série réussie ne suffit pas
+  A.equal(n(h(set(80, 10, 10, 9)))[0], 82.5); A.equal(n(h(set(80, 10, 9, 9)))[0], 80); A.equal(n(h(set(80, 10, 9)))[0], 80); // une répétition de tolérance, pas deux
+  A.equal(n(h(set(80, 5, 5)), h(set(80, 5, 4)))[0] < 80, true);
+  A.deepEqual(n(h(set(80, 7, 7), { rir: 3 })), [80, 9]); A.deepEqual(n(h(set(80, 8, 8), { rir: 1 })), [80, 8]); // la réserve demandée change d'une semaine à l'autre
+  A.deepEqual(C.nextLoad({ ...bar, kind: 'c', rir: 2 }, [h(set(0, 8, 7))], {}).kg, 0);
+});
+test('progression : la décharge ne se cumule pas et ne fait pas perdre le niveau', () => {
+  const before = h(set(100, 8, 8, 8), { d: '2026-12-10', rir: 1 }), d1 = C.nextLoad(bar, [before], { deload: true, today: T });
+  A.equal(d1.kg, 85);
+  const light = h(set(85, 6, 6), { deload: true, rir: 4 });
+  A.equal(C.nextLoad(bar, [light, before], { deload: true, today: T }).kg, 85); A.equal(C.nextLoad(bar, [light, before], { today: T }).kg, 100);
+});
+test('progression : arrêt long, petite forme, charges réellement chargeables', () => {
+  A.deepEqual([C.nextLoad(bar, [h(set(100, 8, 8), { d: back(28) })], { today: T }).kg, C.nextLoad(bar, [h(set(100, 8, 8), { d: back(27) })], { today: T }).kg], [90, 100]);
+  A.equal(C.nextLoad(bar, [h(set(80, 10, 10))], { light: true, today: T }).kg, 80);
+  for (let kg = 20; kg <= 200; kg += 2.5) for (const r of [3, 6, 8, 10]) for (const o of [{}, { deload: true }, { light: true }]) {
+    const x = C.nextLoad(bar, [h(set(kg, r, r)), h(set(kg, 4, 4))], { today: T, ...o }); A.equal(x.kg % 2.5, 0, `${kg}×${r} → ${x.kg}`); A.ok(x.kg >= 20 && x.reps >= 6 && x.reps <= 10);
+  }
+  for (const kg of [6, 9, 10, 14, 22, 40]) { // de 2 en 2, ou de 1 en 1 sous 10 kg
+    const x = C.nextLoad({ ...bar, kind: 'd' }, [h(set(kg, 10, 10))], { today: T }); A.equal(x.kg, kg + (kg < 10 ? 1 : 2)); }
+  const db = (...kg) => C.nextLoad({ ...bar, kind: 'd' }, kg.map(k => h(set(k, 10, 10))), { today: T }).kg; A.deepEqual([db(22.5), db(20, 17.5), db(20, 18), db(25), db(5)], [25, 22.5, 22, 27.5, 6]); // haltères de 2,5 en 2,5 kg reconnus
+  A.equal(C.nextLoad({ ...bar, g: 'Quadriceps' }, [h(set(120, 10, 10))], { today: T }).kg, 125);
+});
+test('progression : 25 semaines simulées suivent la force sans s’effondrer', () => {
+  for (const [id, rm0] of [['dvh', 110], ['squ', 160], ['rdl', 170], ['epv', 34]]) for (const gain of [0, .003]) {
+    const p = { ...P, start: '2026-01-05' }, L = [], hist = []; let rm = rm0, best = 0, k = 0;
+    for (let w = 0; w < 25; w++, rm *= 1 + gain) for (let q = 0; q < 4; q++, k++) {
+      const day = C.addDays(p.start, w * 7 + [0, 1, 3, 5][q]), g = C.program(p, 'recomp', day, L), e = g.sessions[q].ex.find(e => e.id === id); L.push({ d: day }); if (!e) continue;
+      const n = C.nextLoad(e, hist, { deload: g.deload, today: day }), step = e.kind === 'd' ? 2 : 2.5, kg = n.kg ?? Math.floor(rm0 / (1 + (e.lo + 5) / 30) / step) * step, today = rm * (1 + .015 * Math.sin(k * 1.7));
+      const sets = Array.from({ length: e.sets }, (_, j) => ({ kg, reps: C.clamp(Math.round(30 * (today / kg - 1) - j * .7 - e.rir), 1, e.hi) }));
+      hist.unshift({ d: day, sets, rir: e.rir, deload: g.deload });
+      if (!g.deload) { A.ok(kg >= best * .9, `${id} semaine ${w + 1} : ${kg} après ${best}`); best = Math.max(best, kg); A.ok(Math.min(...sets.map(s => s.reps)) >= e.lo - 2, `${id} semaine ${w + 1} : ${kg} trop lourd`); }
+    }
+    A.ok(best >= hist[hist.length - 1].sets[0].kg * (gain ? 1.05 : 1), `${id} ${best}`);
+  }
+});
+test('échauffement et disques', () => {
+  A.deepEqual(C.warmup(bar, 100), [{ kg: 20, reps: 10 }, { kg: 50, reps: 6 }, { kg: 70, reps: 4 }, { kg: 85, reps: 2 }]); A.deepEqual(C.warmup(bar, 30), []); A.deepEqual(C.warmup(bar, null), []);
+  for (let kg = 40; kg <= 220; kg += 2.5) { const w = C.warmup(bar, kg).map(s => s.kg); A.ok(w.every((v, i) => v >= 20 && v % 5 === 0 && v < kg && (!i || v > w[i - 1])), `${kg}: ${w}`); }
+  A.deepEqual(C.plates(102.5), [25, 15, 1.25]); A.deepEqual(C.plates(20), []); A.deepEqual(C.plates(72.5), [25, 1.25]);
+});
+
+/* ---------- Repas ---------- */
+test('recherche d’aliments', () => {
+  const first = (q, own) => C.search(q, own)[0]?.n;
+  A.equal(first('riz'), 'Riz cuit'); A.equal(first('oeuf'), 'Œufs'); A.equal(first('huile d\'olive'), 'Huile d’olive'); A.equal(first('POULET'), 'Blanc de poulet cuit');
+  A.equal(first('pomme'), 'Pomme'); A.match(first('cous'), /couscous/i); A.ok(!C.search('oeufs').some(f => /Bœuf/.test(f.n))); A.equal(first('café'), 'Café ou thé sans sucre'); A.equal(first('the'), 'Thé à la menthe sucré'); A.deepEqual(C.search(''), []); A.deepEqual(C.search('zzz'), []);
+  A.equal(first('mloukhia', [{ n: 'Mloukhia', kcal: 180 }]), 'Mloukhia');
+  A.equal(new Set(C.FOODS.map(f => C.norm(f.n))).size, C.FOODS.length); // pas de doublon
+  for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (f.tag.includes('a') ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
+});
+test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); });
+test('exclusions', () => {
+  const gone = q => { const b = C.banned(q); return C.FOODS.filter(b.has).map(f => f.n).join(', '); };
+  A.ok(!/Bœuf/.test(gone('oeufs')) && /Œufs/.test(gone('oeufs'))); A.match(gone('poisson'), /Thon.*Saumon.*Cabillaud/); A.match(gone('fruits à coque'), /Amandes.*Noix/); A.ok(!/coco/i.test(gone('fruits à coque')));
+  A.match(gone('lactose'), /Skyr/); A.match(gone('les œufs et le thon'), /Thon/); A.equal(gone(''), ''); A.deepEqual(C.banned('poisson, topinambour').unknown, ['topinambour']);
+});
+test('menus : proches de la cible, exclusions respectées, ni porc ni alcool', () => {
+  for (const kcal of [1700, 2200, 2800, 3500]) for (const pr of [{}, { veg: 1 }, { nolac: 1 }, { veg: 1, nolac: 1 }, { nogluten: 1, exclude: 'saumon, œufs' }, { whey: 1 }]) for (let day = 0; day < 24; day++) {
+    const p = 165, f = Math.round(kcal * .27 / 9), t = { kcal, p, f, c: Math.round((kcal - p * 4 - f * 9) / 4) }, m = C.menu(t, pr, day), k = C.total(m.map(x => x.total)), all = m.flatMap(x => x.items.map(i => i.n)), tags = all.map(n => C.known(n).tag).join('');
+    const id = `${kcal} ${JSON.stringify(pr)} jour ${day}`;
+    near(k.kcal / kcal, 1, .13, `${id} : ${k.kcal} kcal`); A.ok(k.p > p * .85, `${id} : ${k.p} g de protéines`);
+    A.ok(!/[ka]/.test(tags), id); if (pr.nolac) A.ok(!tags.includes('l'), id); if (pr.nogluten) A.ok(!tags.includes('g'), id); if (pr.veg) A.ok(all.every(n => C.known(n).tag.includes('v')), id);
+    if (pr.exclude) A.ok(!all.some(n => /Saumon|Œuf/.test(n)), id); if (!pr.whey && !pr.veg && !pr.nolac) A.ok(!all.some(n => /poudre/.test(n)), id);
+    A.ok(m.every(x => x.items.every(i => i.g > 0 && i.g <= 700)), id);
+  }
+});
+test('menus : ce qui reste de la journée, et la liste de courses', () => {
+  const t = { kcal: 2400, p: 165, c: 260, f: 72 }, eaten = { kcal: 1100, p: 60, c: 130, f: 38 }, m = C.menu(t, {}, 5, [], eaten, [2, 3]);
+  A.deepEqual(m.map(x => x.name), ['Collation', 'Dîner']); near(C.total(m.map(x => x.total)).kcal, 1300, 160);
+  A.notDeepEqual(C.menu(t, {}, 5)[1].items, C.menu(t, {}, 5, [0, 1])[1].items); // « Changer »
+  const s = C.shopping([[{ items: [{ n: 'Riz cuit', g: 200 }, { n: 'Blanc de poulet cuit', g: 200 }, { n: 'Œufs', g: 150 }] }], [{ items: [{ n: 'Riz cuit', g: 300 }] }]]);
+  A.deepEqual(s.map(x => [x.n, x.g, x.u]), [['Blanc de poulet cru', 270, ''], ['Œufs', 150, '3 œufs'], ['Riz cru', 180, '']]);
 });

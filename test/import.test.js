@@ -1,0 +1,79 @@
+const test = require('node:test'), A = require('node:assert'), zlib = require('node:zlib');
+const I = require('../app/import.js'), C = require('../app/core.js');
+// Données inventées pour les tests : aucune mesure réelle
+const O = { since: '2025-01-01', today: '2026-12-24', ref: null }, Q = 'HKQuantityTypeIdentifier', S = 'HKCategoryTypeIdentifierSleepAnalysis', V = 'HKCategoryValueSleepAnalysis';
+const rec = (t, v, s, o = {}) => ` <Record type="${t}" sourceName="${o.src || 'Zepp Life'}" device="&lt;&lt;HKDevice&gt;" unit="${o.u || 'kg'}" creationDate="${s}" startDate="${s}" endDate="${o.e || s}" value="${v}"/>\n`;
+const XML = '<?xml version="1.0"?>\n<HealthData locale="fr_FR">\n <Me HKCharacteristicTypeIdentifierDateOfBirth="1996-05-02" HKCharacteristicTypeIdentifierBiologicalSex="HKBiologicalSexMale"/>\n' +
+  rec(Q + 'Height', 1.8, '2020-01-01 07:00:00 +0100', { u: 'm' }) + rec(Q + 'BodyMass', 82.4, '2026-12-01 21:00:00 +0100') + rec(Q + 'BodyMass', 81.6, '2026-12-01 07:00:00 +0100') + rec(Q + 'BodyMass', 180, '2026-12-02 07:00:00 +0100', { u: 'lb' }) +
+  rec(Q + 'BodyFatPercentage', 0.184, '2026-12-01 07:00:00 +0100', { u: '%' }) + rec(Q + 'RestingHeartRate', 56.4, '2026-12-01 07:00:00 +0100', { u: 'count/min' }) +
+  rec(Q + 'StepCount', 3000, '2026-12-01 09:00:00 +0100', { src: 'iPhone', u: 'count' }) + rec(Q + 'StepCount', 2000, '2026-12-01 12:00:00 +0100', { src: 'iPhone', u: 'count' }) + rec(Q + 'StepCount', 6000, '2026-12-01 09:00:00 +0100', { src: 'Watch', u: 'count' }) +
+  rec(S, V + 'AsleepCore', '2026-11-30 23:00:00 +0100', { e: '2026-12-01 03:00:00 +0100' }) + rec(S, V + 'AsleepDeep', '2026-12-01 02:00:00 +0100', { e: '2026-12-01 06:30:00 +0100' }) + rec(S, V + 'InBed', '2026-11-30 22:00:00 +0100', { e: '2026-12-01 07:30:00 +0100' }) +
+  rec(S, V + 'Asleep', '2026-11-30 23:10:00 +0100', { src: 'Mi', e: '2026-12-01 06:00:00 +0100' }) + rec(Q + 'BodyMass', 90, '2019-01-01 07:00:00 +0100') + rec(Q + 'DietaryWater', 200, '2026-12-01 07:00:00 +0100', { u: 'mL' }) +
+  ' <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="62.4" durationUnit="min" startDate="2026-12-01 18:00:00 +0100" endDate="2026-12-01 19:02:00 +0100">\n </Workout>\n <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="1800" durationUnit="s" startDate="2026-12-02 18:00:00 +0100" endDate="2026-12-02 18:30:00 +0100">\n </Workout>\n</HealthData>';
+const WANT = { '2026-12-01': { w: 81.6, bf: 18.4, rhr: 56, steps: 6000, sleep: 7.5, lift: 62 }, '2026-12-02': { w: 81.6, cardio: 30 } }, ME = { age: 30, sex: 'm', height: 180 };
+
+function zip(files, big) { // archive minimale ; big : tailles et positions écrites au format zip64, comme pour les fichiers de plus de 4 Go
+  const L = [], D = []; let off = 0;
+  for (const [n, s] of files) {
+    const raw = Buffer.from(s), z = zlib.deflateRawSync(raw), name = Buffer.from(n), h = Buffer.alloc(30), c = Buffer.alloc(46), x = Buffer.alloc(big ? 28 : 0);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt16LE(name.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt16LE(name.length, 28); c.writeUInt16LE(x.length, 30);
+    c.writeUInt32LE(big ? 0xffffffff : z.length, 20); c.writeUInt32LE(big ? 0xffffffff : raw.length, 24); c.writeUInt32LE(big ? 0xffffffff : off, 42);
+    if (big) { x.writeUInt16LE(1, 0); x.writeUInt16LE(24, 2); x.writeBigUInt64LE(BigInt(raw.length), 4); x.writeBigUInt64LE(BigInt(z.length), 12); x.writeBigUInt64LE(BigInt(off), 20); }
+    L.push(h, name, z); D.push(c, name, x); off += 30 + name.length + z.length;
+  }
+  const cd = Buffer.concat(D), e = Buffer.alloc(22), out = [...L, cd]; e.writeUInt32LE(0x06054b50, 0); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(big ? 0xffffffff : off, 16);
+  if (big) { const r = Buffer.alloc(56), l = Buffer.alloc(20); r.writeUInt32LE(0x06064b50, 0); r.writeBigUInt64LE(BigInt(cd.length), 40); r.writeBigUInt64LE(BigInt(off), 48); l.writeUInt32LE(0x07064b50, 0); l.writeBigUInt64LE(BigInt(off + cd.length), 8); out.push(r, l); }
+  return new Blob([...out, e]);
+}
+
+test('Santé : unités, doublons, nuits qui se chevauchent, coupures quelconques entre morceaux', () => {
+  for (const n of [1, 7, 97, 1e6]) { const p = I.healthParser(O.since, O.today); for (let i = 0; i < XML.length; i += n) p.push(XML.slice(i, i + n)); A.deepEqual(p.end(), { days: WANT, me: ME }); }
+});
+test('Santé : export .zip, .zip de plus de 4 Go, .xml seul', async () => {
+  const files = [['apple_health_export/export_cda.xml', 'x'.repeat(9999)], ['apple_health_export/export.xml', XML]], ok = { kind: 'sante', days: WANT, me: ME, dropped: 0 };
+  A.deepEqual(await I.read(zip(files), O), ok); A.deepEqual(await I.read(zip(files, true), O), ok); A.deepEqual(await I.read(new Blob([XML]), O), ok);
+  let last = 0; await I.read(new Blob([XML, ' '.repeat(9e6)]), { ...O, onProgress: k => { A.ok(k >= last && k <= 1); last = k; } }); A.ok(last > .5);
+});
+test('fichiers refusés avec un message clair', async () => {
+  const no = (f, code) => A.rejects(I.read(f, O), e => (A.equal(e.code, code), A.ok(e.message.length > 20), true));
+  await no(zip([['photo.jpg', 'x']]), 'content'); await no(new Blob(['PK\x03\x04abc']), 'zip'); await no(new Blob(['a,b\n1,2']), 'content'); await no(zip([['HEARTRATE/HEARTRATE_1.csv', 'time,bpm\n1,2']]), 'content');
+  const cut = zip([['a/export.xml', XML]]); await no(cut.slice(0, cut.size - 40), 'zip');
+});
+
+const CSV = 'time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat\n2026-12-01 11:00:00+0000,81.65,180,25.2,18.4,55,3.2,1800,63.1,8\n2026-12-02 11:00:00+0000,81.2,180,null,null,null,null,null,null,null';
+const DAYS = { '2026-12-01': { w: 81.7, bf: 18.4, vf: 8, mm: 63.1 }, '2026-12-02': { w: 81.2 } };
+test('Zepp Life : colonnes, muscle en kilos ou en pour cent', async () => {
+  A.deepEqual((await I.read(new Blob([CSV]), O)).days, DAYS); A.deepEqual((await I.read(new Blob(['\ufeff' + CSV.replace(/,/g, ';').replace(/\n/g, '\r\n')]), O)).days, DAYS);
+  near(I.parseZepp(CSV.replace('63.1', '77.3'), O.since, null).days['2026-12-01'].mm, 63.1); A.equal(I.parseZepp(CSV.replace('63.1', '30'), O.since, null).days['2026-12-01'].mm, undefined);
+  function near(a, b) { A.ok(Math.abs(a - b) < .11, `${a}`); }
+});
+// Vraies archives : 7-Zip (AES-256) et zip d'Info-ZIP (ancien chiffrement), mot de passe Ab3dEf9h
+const AES = 'UEsDBBQAAAAAAPB2mF0AAAAAAAAAAAAAAAAFAAAAQk9EWS9QSwMEMwABAGMA8HaYXQAAAACmAAAA3QAAAA8ACwBCT0RZL0JPRFlfMS5jc3YBmQcAAgBBRQMIAO3kojEIz3n4aRUJs5oENRQ+9ahhiZKIOMEVEjUJCgXbgMMPiDUdJ8SL+X3qKZ4+fHKY8dff2Z7iGK50148F0CikPmd9LvVdX5HH8ie/2ZJH72lKzZgQSJXWMu0m762kO0vXqDPiW6vdGc8yvoAtV6lglb/3qUmISraa9EuffM7WLqdV6HOtmo+9sLMSMlZfbxNvMF84DakQRltxYshNK/JyEvQFyaVQSwECPwMUAAAAAADwdphdAAAAAAAAAAAAAAAABQAkAAAAAAAAABCA7UEAAAAAQk9EWS8KACAAAAAAAAEAGAAups/RtpPdAQAAAAAAAAAAAAAAAAAAAABQSwECPwMzAAEAYwDwdphdAAAAAKYAAADdAAAADwAvAAAAAAAAACCApIEjAAAAQk9EWS9CT0RZXzEuY3N2CgAgAAAAAAABABgALqbP0baT3QEAAAAAAAAAAAAAAAAAAAAAAZkHAAIAQUUDCABQSwUGAAAAAAIAAgDDAAAAAQEAAAAA';
+const OLD = 'UEsDBAoAAAAAAO92mF0AAAAAAAAAAAAAAAAFABwAQk9EWS9VVAkAA2IyLWtiMi1rdXgLAAEEAAAAAAQAAAAAUEsDBBQACQAIAO92mF0e0uDGlwAAAN0AAAAPABwAQk9EWS9CT0RZXzEuY3N2VVQJAANiMi1rYjIta3V4CwABBAAAAAAEAAAAAIZTwptPagQksDfmDpvPH2IeTjmFtDkmLwqZ4pgCmxufnuoCHeVr7M0zsz13lW0QNoMQ7UDBcDc/nxki9U5oPc1wpEIUys0YPrBQg99dcInH5Y95codAt6JV+XlzgkoOI/l3zCqbtglEMnPYgF3BXEw/jQTZ3Doyr8nVTsJ02AFFnEyazQ8dySNEudT4I9NMuwD6CeG+mg9QSwcIHtLgxpcAAADdAAAAUEsBAh4DCgAAAAAA73aYXQAAAAAAAAAAAAAAAAUAGAAAAAAAAAAQAO1BAAAAAEJPRFkvVVQFAANiMi1rdXgLAAEEAAAAAAQAAAAAUEsBAh4DFAAJAAgA73aYXR7S4MaXAAAA3QAAAA8AGAAAAAAAAQAAAKSBPwAAAEJPRFkvQk9EWV8xLmNzdlVUBQADYjIta3V4CwABBAAAAAAEAAAAAFBLBQYAAAAAAgACAKAAAAAvAQAAAAA=';
+test('Zepp Life : archives protégées par mot de passe', async () => {
+  for (const b64 of [AES, OLD]) {
+    const f = new Blob([Buffer.from(b64, 'base64')]), go = password => I.read(f, { ...O, password });
+    await A.rejects(go(), { code: 'locked' }); await A.rejects(go('faux'), { code: 'password' }); await A.rejects(go('ab3def9h'), { code: 'password' });
+    const r = await go('Ab3dEf9h'); A.equal(r.kind, 'zepp'); A.deepEqual(r.days, DAYS);
+  }
+});
+test('Zepp Life : pesées de plusieurs personnes', () => {
+  const row = (d, w, h = 180) => `2026-${d} 11:00:00+0000,${w},${h},25,18,55,3.2,1800,,8`, csv = rows => 'time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat\n' + rows.join('\n');
+  const me = Array.from({ length: 20 }, (_, i) => row('11-' + String(i + 1).padStart(2, '0'), 82 - i * .1)), her = ['11-05', '11-12', '11-21'].map(d => row(d, 58, 165)), ms = d => C.dayNum(d) * 864e5, n = r => Object.keys(r.days).length;
+  const both = csv([...me, ...her]);
+  let e; try { I.parseZepp(both, O.since, null); } catch (x) { e = x; } A.equal(e.code, 'who'); A.deepEqual(e.groups, [{ w: 80.1, n: 20 }, { w: 58, n: 3 }]); // premier import : demande
+  A.deepEqual([n(e.done(0)), e.done(0).dropped, n(e.done(1))], [20, 3, 3]);
+  const r = I.parseZepp(both, O.since, { w: 82, ms: ms('2026-10-28') }); A.deepEqual([n(r), r.dropped], [20, 3]); // ensuite : ton dernier poids suffit
+  A.deepEqual([n(I.parseZepp(csv([...me, her[2]]), O.since, null)), I.parseZepp(csv([...me, her[2]]), O.since, null).dropped], [20, 1]); // une pesée isolée est écartée sans question
+  A.throws(() => I.parseZepp(csv(me), O.since, { w: 60, ms: ms('2026-12-20') }), { code: 'who' }); // aucune ne te ressemble : demande
+  const twin = Array.from({ length: 6 }, (_, i) => row('11-' + String(i + 1).padStart(2, '0'), 81, 168)); A.throws(() => I.parseZepp(csv([...me, ...twin.map(x => x.replace(' 11:', ' 12:'))]), O.since, null), { code: 'who' }); // même poids, autre taille
+  const cut = Array.from({ length: 12 }, (_, i) => row(String(i + 1).padStart(2, '0') + '-01', 100 - i * 2)); A.equal(n(I.parseZepp(csv(cut), O.since, null)), 12); // −22 kg en un an : une seule personne
+});
+test('texte collé depuis un Raccourci', () => {
+  const T = O.today, q = s => I.parseQuick(s, T);
+  A.deepEqual(q('Poids: 81,2 kg\ngraisse 0,184\npas 9\u202f120\nsommeil 7.2'), { [T]: { w: 81.2, bf: 18.4, steps: 9120, sleep: 7.2 } });
+  A.deepEqual(q('Masse grasse 18,4 %\nMasse musculaire 63,1'), { [T]: { bf: 18.4, mm: 63.1 } }); A.deepEqual(q('poids 81.2 masse grasse 18.4 pas 9 120'), { [T]: { w: 81.2, bf: 18.4, steps: 9120 } });
+  A.deepEqual(q('2026-12-20 poids 80'), { '2026-12-20': { w: 80 } }); A.deepEqual(q('20/12/2026\npoids 80'), { '2026-12-20': { w: 80 } }); A.deepEqual(q('sommeil 7h30'), { [T]: { sleep: 7.5 } });
+  A.deepEqual(q('bonjour'), {}); A.deepEqual(q('poids 812'), {}); A.deepEqual(q('2027-01-01 poids 80'), {});
+});
