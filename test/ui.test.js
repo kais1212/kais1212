@@ -264,6 +264,15 @@ ui('photo : la date de prise de vue choisit le jour et le repas, un jour ouvert 
   await p.setInputFiles('#pics', await photo(p, '2026:12:01 20:05:00')); await p.waitForFunction(() => /Petit-déjeuner :/.test(document.querySelector('.shot h3').textContent)); A.deepEqual((await foods(p)).map(f => f.slice(2))[1], [DAY, 0]); A.equal(await p.locator('.shot').count(), 1); // vieille photo : comptée pour maintenant, et la carte finie laisse la place
   await go(p, 'repas'); await p.fill('#fday', '2026-12-22'); await p.locator('#fday').blur(); await p.setInputFiles('#pics', await photo(p, '2026:12:24 08:05:00')); await p.waitForFunction(() => /mar\. 22/.test(document.querySelector('.shot h3').textContent)); A.equal((await foods(p)).filter(f => f[2] === '2026-12-22').length, 1); A.deepEqual(p.errors, []); await c.close();
 });
+ui('après minuit : repas et saisies restent avec la soirée, jusqu’à 4 h', async () => {
+  const docs = account(); docs['body-2026-12'].items['2026-12-25'] = { t: 5, w: 90, steps: 120 }; docs['food-2026-12'] = { items: { a: { t: 5, d: DAY, m: 1, at: Date.parse(DAY + 'T11:30:00Z'), n: 'Riz cuit', g: 200, kcal: 260, p: 5.4, c: 56, f: .6 } } }; // le 25 est déjà là : import fait d'un autre appareil
+  const srv = server(docs); srv.sample = plate('', ['Burger', 250]); const c = await device(), p = await open(c, { srv, time: '2026-12-25T00:40:00' }), rows = async () => (await foods(p)).map(f => [f[0], f[2], f[3]]).sort(); await p.waitForSelector('[data-a=pics]');
+  await p.setInputFiles('#pics', await photo(p)); await ready(p); A.match(await toast(p), /^Noté au dîner : \d+ kcal/); A.match(await txt(p, '.shot h3'), /^Dîner : /); // sans date : maintenant, donc la soirée du 24
+  await p.setInputFiles('#pics', await photo(p, '2026:12:25 00:20:00')); await p.waitForFunction(() => __calls.length === 2 && !document.querySelector('[data-stop]')); A.match(await p.evaluate(() => __calls[1].q), /déjà noté à ce repas : Burger 250 g/); A.deepEqual(await rows(), [['Burger', DAY, 3], ['Burger', DAY, 3], ['Riz cuit', DAY, 1]]);
+  await go(p, 'repas'); A.equal(await p.inputValue('#fday'), DAY); A.match(await txt(p, 'main'), /Mangé aujourd’hui/); await go(p, 'corps'); A.equal(await p.inputValue('#b-d'), DAY); A.ok(!/90 kg/.test(await txt(p, 'main'))); for (const t of ['seance', 'reglages', 'jour']) await go(p, t); A.deepEqual(p.errors, []);
+  await p.clock.fastForward(8 * 36e5); await go(p, 'repas'); A.equal(await p.inputValue('#fday'), '2026-12-25'); await p.setInputFiles('#pics', await photo(p, '2026:12:25 00:20:00')); await p.waitForFunction(() => /Dîner, jeu/.test(document.querySelector('.shot h3').textContent)); A.match(await toast(p), /Noté au dîner, jeu\. 24 déc\. :/); // envoyée au réveil
+  A.deepEqual(p.errors, []); await c.close();
+});
 ui('capture d’une commande, puis photo du même repas : lue en grand, mise à jour, jamais comptée deux fois', async () => {
   const srv = server(account()), again = plate('Plus de riz que prévu', ['Riz cuit', 220], ['Blanc de poulet cuit', 110], ['Avocat', 50]); again.json.deja = true; const extra = plate('', ['Glace', 100]); extra.json.deja = false; srv.sample = { replies: [plate('Portions de restaurant supposées', ['Riz cuit', 150], ['Blanc de poulet cuit', 110]), again, extra, again] };
   const c = await device(), p = await open(c, { srv, time: DAY + 'T19:30:00' }), names = async () => (await foods(p)).map(f => f.slice(0, 2).join(' ') + (f[3] === 1 ? '' : ' ?')).sort(), first = ['Blanc de poulet cuit 110', 'Riz cuit 150'], full = ['Avocat 50', 'Blanc de poulet cuit 110', 'Riz cuit 220']; await p.waitForSelector('[data-a=pics]'); A.match(await txt(p, '.cam'), /Photo ou capture/);
@@ -341,7 +350,7 @@ for (const [width, scheme] of [[320, 'light'], [360, 'dark'], [390, 'light'], [1
   A.equal(await p.locator('main b >> text=y').count(), 0); A.deepEqual(p.errors, []); await c.close();
 });
 ui('page restée ouverte la nuit : la date suit', async () => {
-  const c = await device(), p = await open(c, { time: DAY + 'T23:59:50' }); await profile(p); await go(p, 'corps'); A.equal(await p.inputValue('#b-d'), DAY); await p.clock.runFor(15000); await p.waitForFunction(() => document.getElementById('b-d').value === '2026-12-25'); await p.fill('#b-w', '80'); await p.click('#fbody .go'); A.equal((await p.evaluate(() => JSON.parse(localStorage['coach:d:body-2026-12'])))['2026-12-25'].w, 80); await c.close();
+  const c = await device(), p = await open(c, { time: '2026-12-25T03:59:50' }); await profile(p); await go(p, 'corps'); A.equal(await p.inputValue('#b-d'), DAY); await p.clock.runFor(15000); await p.waitForFunction(() => document.getElementById('b-d').value === '2026-12-25'); await p.fill('#b-w', '80'); await p.click('#fbody .go'); A.equal((await p.evaluate(() => JSON.parse(localStorage['coach:d:body-2026-12'])))['2026-12-25'].w, 80); await c.close();
 });
 
 list.sort((a, b) => /^cinq/.test(b[0]) - /^cinq/.test(a[0])); // le plus long d'abord

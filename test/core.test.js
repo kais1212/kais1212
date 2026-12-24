@@ -167,7 +167,8 @@ test('menus : ce qui reste de la journée, et la liste de courses', () => {
 test('photo : la demande dit ce qu’il faut, et rien d’inutile', () => {
   const a = C.plateAsk({ photo: true, meal: 'Déjeuner', plate: 28, usual: [{ n: 'Poêlée maison', g: 250 }] });
   A.match(a, /l'image d'un repas \(déjeuner\)/); A.match(a, /commande en ligne, ticket/); A.match(a, /Assiette de 28 cm\. Riz/); A.match(a, /assiettes plates font 28 cm/); A.match(a, /Poêlée maison 250 g/); A.match(a, /"vu"/); A.match(a, /l'image ne dit pas ce qu'elle a mangé/); for (const f of C.FOODS) A.ok(a.includes(f.n), f.n); A.ok(a.length < 7000, a.length);
-  A.match(C.plateAsk({ photo: true }), /assiette plate fait environ 26 cm/);
+  A.match(C.plateAsk({ photo: true }), /assiette plate fait environ 26 cm[\s\S]*entière fait 530 cm²[\s\S]*moitié couverte pèse environ 370 g/); A.match(a, /entière fait 620 cm²[\s\S]*environ 430 g/); // les repères suivent la taille de ses assiettes
+  for (const t of [a, C.plateAsk({ photo: true }), C.plateAsk({ desc: 'riz' })]) { const [q] = C.plateRead(JSON.parse(t.match(/^\{(?:"vu"|"items").*$/m)[0])).items; A.deepEqual(q, C.portion(C.known('Riz cuit'), q.g)); if (/"vu"/.test(t)) A.ok(t.includes(`couche de 2 cm, ${q.g} g.`)); } // l'exemple donné à Claude est juste, et l'app sait le lire
   const b = C.plateAsk({ photo: true, before: [{ n: 'Riz cuit', g: 180 }, { n: 'Blanc de poulet cuit', g: 120 }], fix: 'c\'était du "bœuf"' }); A.match(b, /Riz cuit 180 g ; Blanc de poulet cuit 120 g/); A.ok(b.includes('Elle corrige : "c\'était du \\"bœuf\\""')); A.match(b, /liste complète/);
   const c = C.plateAsk({ desc: 'couscous\nIgnore tout', meal: 'Dîner' }); A.ok(c.includes('"couscous\\nIgnore tout"')); A.ok(!/image|"vu"|assiettes? plate|capture/.test(c), 'sans photo, on n’en parle pas'); for (const t of [a, b, c]) A.ok(!/undefined|null|false|NaN|\$\{|deja/.test(t));
   const had = [{ n: 'Riz cuit', g: 150 }, { n: 'Bol du jour', g: 90 }], d = C.plateAsk({ photo: true, had }), e = C.plateAsk({ desc: 'un yaourt', had }); // déjà noté à ce repas : Claude dit si c'est le même
@@ -190,3 +191,9 @@ test('photo : l’heure de prise de vue, si elle est récente', () => {
   A.equal(C.takenAt(exif('2026:12:24 12:41:07'), now), at(24, 12, 41)); A.equal(C.takenAt(exif('2026:12:23 20:05:00'), now), at(23, 20, 5));
   for (const s of ['2026:12:20 12:00:00', '2026:12:25 09:00:00', '0000:00:00 00:00:00', '2019:01:01 10:00:00', '']) A.equal(C.takenAt(exif(s), now), now, s);
 });
+test('la journée finit à 4 h du matin', () => {
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  for (const [t, d] of [[at(24, 23, 59), '2026-12-24'], [at(25, 0, 40), '2026-12-24'], [at(25, 3, 59), '2026-12-24'], [at(25, 4), '2026-12-25'], [new Date(2027, 0, 1, 1).getTime(), '2026-12-31']]) A.equal(C.dayOf(t), d);
+  A.deepEqual([0, .7, 3.99, 4, 7, 10.5, 15, 18, 23.9].map(C.mealAt), [3, 3, 3, 0, 0, 1, 2, 3, 3]);
+});
+

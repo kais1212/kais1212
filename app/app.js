@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const fr = (v, d = 1) => v == null ? '–' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: d });
 const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fr(Math.abs(v), 2);
 const plural = (n, w) => `${fr(n, 0)} ${w}${n > 1 ? 's' : ''}`;
-const today = () => C.iso(new Date()), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const today = () => C.dayOf(Date.now()), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const nice = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 const dot = s => s.endsWith('.') ? s : s + '.'; // « 24 déc. » porte déjà son point, « 24 mai » non
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -103,7 +103,7 @@ function ctx() {
   const live = [...prog.sessions.keys()].filter(i => begun(i)?.t > Date.now() - 36 * 36e5).sort((a, b) => begun(b).t - begun(a).t)[0]; // séance commencée, pas terminée
   const idx = pick?.d === T && pick.f === p.freq && prog.sessions[pick.i] ? pick.i : live ?? (last?.freq === p.freq ? (last.idx + 1) % p.freq : 0);
   const light = low?.d === T ? low.on : st.tired.length > 0, key = `${p.freq}-${idx}`, raw = ui('s-' + key), draft = begun(idx);
-  const sd = draft ? draft.d : raw && C.iso(new Date(raw.t)) === T ? raw.d : T; // date de la séance
+  const sd = draft ? draft.d : raw && C.dayOf(raw.t) === T ? raw.d : T; // date de la séance
   return { p, T, dd, st, intake, L, t, prog, idx, light, key, draft, sd, s: (light ? C.program(p, goal, T, L, true) : prog).sessions[idx], eaten: C.total(mealsOf(T)) };
 }
 function edit(key, fn, typing) { const v = clone(ui('s-' + key)?.v || {}); fn(v); setUi('s-' + key, { v, d: X.sd }, typing); }
@@ -326,7 +326,7 @@ async function shrink(f) { // JPEG à la taille que Claude lit : 1 568 points de
 }
 async function snap(f) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner
   const now = Date.now(), past = tab() === 'repas' ? foodDay : null; let at = now; try { at = C.takenAt(new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()), now); } catch {}
-  const s = addShot({ photo: true, d: past || C.iso(new Date(at)), m: slotOf({ at }) });
+  const s = addShot({ photo: true, d: past || C.dayOf(at), m: slotOf({ at }) });
   try { s.src = await shrink(f); } catch { s.busy = false; s.err = AIERR.image_rejected; }
   if (s.busy && shots.includes(s)) ask(s); else { keepShots(); paint(s); } // illisible, ou arrêtée entre-temps
 }
@@ -541,7 +541,7 @@ document.addEventListener('submit', async e => {
       }
       flush();
     } catch {}
-    else { const o = Imports.parseQuick(s, today()); ok = Object.keys(o).length; addDays(o, true); }
+    else { const o = Imports.parseQuick(s, today(), C.iso(new Date())); ok = Object.keys(o).length; addDays(o, true); }
     if (!ok) return toast('Texte non reconnu : suis le format de l’exemple'); e.target.reset(); render(); toast(s[0] === '{' ? 'Sauvegarde restaurée' : 'Données importées');
   }
   if (f === 'fai') { const desc = v('ai-t').trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); e.target.reset(); document.activeElement?.blur(); ask(addShot({ d: fday(), m: nowSlot(), desc })); }

@@ -273,7 +273,7 @@ const Imports = (() => {
   /* ---------- Texte collé depuis un Raccourci iPhone ---------- */
   const WORDS = [['bf', /graisse|gras|fat/], ['mm', /muscle|musculaire/], ['w', /poids|weight/], ['steps', /\bpas\b|steps/], ['sleep', /sommeil|sleep/], ['rhr', /repos|cardiaque/]];
   const LIMIT = { w: [25, 350], bf: [2, 70], mm: [10, 150], steps: [0, 1e5], sleep: [0, 20], rhr: [25, 200] };
-  function parseQuick(input, today) {
+  function parseQuick(input, today, max = today) { // max : la date du calendrier, en avance d'un jour sur l'app entre minuit et 4 h
     let s = C.norm(input), day = today, from = 0; const o = {};
     s = s.replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/, (_, y, m, d) => { day = `${y}-${m}-${d}`; return ' '; }).replace(/\b(\d\d)\/(\d\d)\/(20\d\d)\b/, (_, d, m, y) => { day = `${y}-${m}-${d}`; return ' '; });
     s = s.replace(/(\d+)\s*h\s*(\d\d)\b/g, (_, h, m) => String(C.r1(+h + m / 60)));
@@ -283,7 +283,7 @@ const Imports = (() => {
       let v = C.num(m[0].replace(/[ \u00a0\u202f]/g, '')); if (k === 'bf' && v < 1) v *= 100;
       if (v >= LIMIT[k][0] && v <= LIMIT[k][1]) o[k] = k === 'steps' || k === 'rhr' ? Math.round(v) : C.r1(v);
     }
-    return Object.keys(o).length && day <= today ? { [day]: o } : {};
+    return Object.keys(o).length && day <= max ? { [day]: o } : {};
   }
 
   return { read, healthParser, parseZepp, parseQuick };
