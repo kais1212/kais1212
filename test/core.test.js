@@ -62,7 +62,7 @@ test('programme : volume, durée et matériel pour 3, 4 et 5 séances', () => {
   for (const freq of [3, 4, 5]) for (const equip of ['salle', 'halteres', 'corps']) for (const goal of ['seche', 'recomp', 'masse']) {
     const lifts = Array.from({ length: freq }, (_, i) => ({ d: C.addDays(P.start, i) })), g = C.program({ ...P, freq, equip }, goal, '2026-12-08', lifts);
     A.equal(g.sessions.length, freq); A.equal(g.week, 1);
-    for (const s of g.sessions) { A.equal(new Set(s.ex.map(e => e.name)).size, s.ex.length, s.name); A.ok(s.min >= 40 && s.min <= 80, `${freq} ${s.name} ${s.min} min`); s.ex.forEach(e => A.ok(C.KIND[e.name])); }
+    for (const s of g.sessions) { A.equal(new Set(s.ex.map(e => e.name)).size, s.ex.length, s.name); A.ok(s.min >= 50 && s.min <= 90, `${freq} ${s.name} ${s.min} min`); s.ex.forEach(e => A.ok(C.KIND[e.name])); }
     for (const m of ['Pectoraux', 'Dos', 'Quadriceps', 'Ischios et fessiers', 'Épaules']) A.ok(g.volume[m] >= 9 && g.volume[m] <= 20, `${freq} ${equip} ${goal} ${m} ${g.volume[m]}`);
   }
 });
@@ -194,6 +194,21 @@ test('photo : la réponse est contrôlée, les valeurs de la table priment', () 
   A.equal(read(...Array.from({ length: 50 }, (_, i) => ({ n: 'Plat ' + i, g: 100, kcal: 100 }))).length, 20);
   A.deepEqual(C.plateRead([{ n: 'Banane', g: 120 }]).items, [C.portion(C.known('Banane'), 120)]); A.deepEqual(C.plateRead({ items: [], note: '  Un chat,\n pas de repas. ' }), { items: [], note: 'Un chat, pas de repas.', same: false });
   for (const bad of [null, undefined, 3, 'texte', {}, { items: 'x' }, { items: { a: 1 } }, { items: [{ n: { a: 1 }, g: 100, kcal: 50 }], note: { a: 1 } }, { note: ['x'] }]) A.deepEqual(C.plateRead(bad), { items: [], note: '', same: false }); A.deepEqual([true, 'true', 1, false].map(deja => C.plateRead({ deja, items: [] }).same), [true, true, false, false]); A.equal(C.plateRead({ note: 'y'.repeat(900) }).note.length, 240);
+});
+test('tapis : dix minutes à chaque séance, incliné seulement quand les jambes sont fraîches', () => {
+  for (const freq of [3, 4, 5]) for (const s of C.program({ ...P, freq }, 'seche', T).sessions) {
+    const legs = s.ex.some(e => /Quadriceps|Ischios/.test(e.g)), r = C.tread(s); A.equal(r.min, 10); A.equal(r.inc, legs ? 0 : 1, s.name); A.match(r.why, legs ? /à plat : tes jambes viennent/ : /incliné : tes jambes n’ont pas/);
+    for (const [o, why] of [[{ deload: true }, /décharge/], [{ light: true }, /petite forme/], [{ pulse: { by: 10 } }, /pouls/]]) { const e = C.tread(s, o); A.equal(e.inc, 0); A.match(e.why, why); }
+  }
+});
+test('pas et cardio : sans nouvel import, les derniers jours connus restent la référence', () => {
+  const d = {}, end = '2026-11-09'; for (let i = 0; i < 40; i++) d[C.addDays(end, -i)] = { w: 90, bf: 25, steps: 8500 + i % 2 * 1000, sleep: 7, rhr: 60, ...(i % 2 ? { cardio: 20 } : {}) };
+  const now = C.stats(d, end), t = C.targets(P, now, {}, end); A.equal(now.steps, 9000); A.equal(now.cardio, 10); A.equal(now.sd, end);
+  for (const later of [13, 20, 45, 120]) { // les pesées continuent, à la main
+    const day = C.addDays(end, later), all = { ...d, [day]: { w: 90, bf: 25 } }, s = C.stats(all, day); A.equal(s.steps, 9000, later + ' jours'); A.equal(s.cardio, 10); A.equal(s.sd, end); A.equal(C.targets(P, s, {}, day).kcal, t.kcal); if (later > 13) A.equal(s.sleep, null); // le sommeil, lui, ne se devine pas
+  }
+  const gone = { ...d }; for (let i = 1; i < 60; i++) gone[C.addDays(end, i)] = { steps: 4000 }; const s = C.stats(gone, C.addDays(end, 59)); A.equal(s.steps, 4000); A.equal(s.cardio, 0); // cardio arrêté pour de vrai : il ne compte plus
+  A.deepEqual([C.stats({}, end).steps, C.stats({}, end).cardio, C.stats({}, end).sd], [null, 0, null]);
 });
 test('photo : l’heure de prise de vue, si elle est récente', () => {
   const at = (...a) => new Date(2026, 11, ...a).getTime(), now = at(24, 21, 0), exif = s => `\xff\xd8\xff\xe1..Exif\0\0MM..Apple\0iPhone\0${s}\0${s}\0`;

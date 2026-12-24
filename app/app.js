@@ -112,7 +112,8 @@ const usual = (v, e, kg, j) => { for (let i = 0; i < j; i++) { const w = v[`${e.
 const histOf = (L, name) => L.map(l => { const e = (l.ex || []).find(e => e.n === name); return e && { d: l.d, sets: e.sets, rir: e.rir, deload: l.deload }; }).filter(x => x?.sets?.length);
 const plan = (x, e) => C.nextLoad(e, histOf(x.L, e.name), { deload: x.prog.deload, light: x.light, today: x.T });
 const show = sets => sets.map(q => q.kg ? `${fr(q.kg, 2)}×${q.reps}` : q.reps).join(', ');
-const lifted = l => `${plural(l.ex.length, 'exercice')}, ${plural(l.ex.reduce((a, e) => a + e.sets.length, 0), 'série')}`;
+const walked = r => `${fr(r.min, 0)} min de tapis ${r.inc ? 'incliné' : 'à plat'}`;
+const lifted = l => `${plural(l.ex.length, 'exercice')}, ${plural(l.ex.reduce((a, e) => a + e.sets.length, 0), 'série')}${l.run ? ', ' + walked(l.run) : ''}`;
 
 /* ---------- Dessin : barre chargée ---------- */
 const PC = { 25: ['#d9343f', 62], 20: ['#2a63b8', 62], 15: ['#f3b81f', 54], 10: ['#2f9a5e', 45], 5: ['#f6f1ee', 34], 2.5: ['#2b2325', 27], 1.25: ['#b9b3b2', 21] };
@@ -163,6 +164,7 @@ function tips(x) {
   if (t?.note) o.push(t.note);
   if (st.wd && C.gap(st.wd, T) > 10) o.push(`Ta dernière pesée date du ${nice(st.wd)} : pèse-toi ou réimporte tes données, tes calories en dépendent.`);
   if (st.steps == null) o.push('Importe ton export Santé dans « Données » : tes calories tiendront compte de tes pas réels.');
+  else if (C.gap(st.sd, T) > 28) o.push(`Tes derniers pas connus datent du ${dot(nice(st.sd))} Réimporte ton export Santé : tes calories en dépendent.`);
   return o;
 }
 
@@ -177,7 +179,7 @@ const V = {
     const top = done && Math.max(0, ...done.ex.filter(q => C.KIND[q.n] === 'b').flatMap(q => q.sets.map(v => v.kg)));
     return `<section class="hero">${done ? `<h1>${esc(done.name)} : c’est fait</h1><p>${lifted(done)}. Prochaine séance : ${esc(x.s.name)}.</p>${top ? barbell(top, true) : ''}<p><button data-go="seance">Voir la prochaine séance</button></p>`
       : `<div class="row between"><h1>${esc(x.s.name)}</h1><button class="go" data-go="seance">${x.draft ? 'Reprendre' : 'Commencer'}</button></div>
-      <p>Semaine ${x.prog.week + 1} sur 5 (${x.prog.phase.toLowerCase()}), séance ${x.prog.done + 1} sur ${x.p.freq}. Environ ${x.s.min} min. ${plural(week, 'séance')} ces 7 derniers jours.</p>
+      <p>Semaine ${x.prog.week + 1} sur 5 (${x.prog.phase.toLowerCase()}), séance ${x.prog.done + 1} sur ${x.p.freq}. Environ ${x.s.min} min avec le tapis. ${plural(week, 'séance')} ces 7 derniers jours.</p>
       ${e.kind === 'b' ? barbell(n.kg || 20, true) : ''}<p>${esc(e.name)} : ${n.kg ? `<b>${fr(n.kg, 2)} kg</b>, ${e.sets} × ${n.reps}` : e.kind === 'c' ? `${e.sets} × ${n.reps}` : 'à toi de choisir la première charge'}</p>`}</section>
       ${x.t ? `<section class="band"><div class="grid"><div><h2>${left >= 0 ? `Il te reste ${fr(left, 0)} kcal` : `${fr(-left, 0)} kcal au-dessus de la cible`}</h2><p>Cible ${fr(x.t.kcal, 0)} kcal, objectif ${GOAL[x.t.goal].toLowerCase()}${x.t.until ? ` jusqu’à ${x.t.until} % de masse grasse` : ''}.</p>
       ${photoBar('<button class="txt" data-go="repas">Noter sans photo</button>') || '<button class="go" data-go="repas">Noter un repas</button>'}<div id="shots">${cards()}</div></div><div>${macros(x.eaten, x.t)}<p class="mute" style="margin-top:16px">${x.t.measured ? `Dépense mesurée d’après tes repas et ton poids : ${fr(x.t.tdee, 0)} kcal par jour.` : `Dépense estimée : ${fr(x.t.tdee, 0)} kcal par jour. L’app la mesurera avec 12 jours de repas notés en entier (${x.t.full} pour l’instant) et 6 pesées sur deux semaines.`}</p></div></div></section>` : `<section class="band"><h2>Il manque ton poids</h2><p>Sans pesée, pas de calcul de calories.</p><button class="go" data-go="corps">Ajouter une pesée</button></section>`}
@@ -199,17 +201,22 @@ const V = {
         <small>${e.sets} séries de ${e.lo} à ${e.hi}, ${e.rir} rép. en réserve, repos ${e.rest >= 120 ? fr(e.rest / 60) + ' min' : e.rest + ' s'}.${h[0] ? ` Dernière fois : ${show(h[0].sets)}.` : ''}</small>
         <p class="why">${esc(n.why)}</p>${up.length ? `<small>Échauffement : ${show(up)}</small>` : ''}${mine.map((_, j) => row(e, n, j)).join('')}</div>`;
     };
+    const run = () => { // un toucher suffit : à plat ou incliné
+      const q = v.tap || {}, r = C.tread(s, { deload: x.prog.deload, light: x.light, pulse: x.st.pulseUp });
+      if (q.ok && !redo.has('tap')) return `<div class="ex done" id="ex-tap"><div class="row between"><h3>Tapis</h3><button class="txt" data-redo="tap">Modifier</button></div><small>${walked({ min: C.num(q.reps) || r.min, inc: q.inc })}</small></div>`;
+      return `<div class="ex" id="ex-tap"><h3>Tapis</h3><p class="why">${r.why}</p><div class="set run"><input id="reps-tap" data-d="tap" data-f="reps" inputmode="numeric" autocomplete="off" aria-label="Minutes de tapis" placeholder="${r.min} min" value="${esc(q.reps)}">${['À plat', 'Incliné'].map((n, i) => `<button data-run="${i}" aria-pressed="${!!q.ok && q.inc === i}">${n}</button>`).join('')}</div></div>`;
+    };
     const most = Math.max(...x.prog.weeks.map(w => w.sets));
     return `${restT ? `<div id="rest"><span id="restv" role="timer"></span><span><button data-a="more">+30 s</button><button data-a="norest">Arrêter</button></span></div>` : ''}<section class="hero"><h1>${esc(s.name)}</h1>
-      <p>Semaine ${x.prog.week + 1} sur 5, ${x.prog.phase.toLowerCase()}. ${x.prog.deload ? 'Deux séries par exercice et des charges allégées : ton corps récupère.' : `Environ ${s.min} min, échauffement compris.`}</p>
+      <p>Semaine ${x.prog.week + 1} sur 5, ${x.prog.phase.toLowerCase()}. ${x.prog.deload ? 'Deux séries par exercice et des charges allégées : ton corps récupère.' : `Environ ${s.min} min, échauffement et tapis compris.`}</p>
       <div class="fields"><label>Séance<select id="pick">${opt(Object.fromEntries(x.prog.sessions.map((q, i) => [i, q.name])), x.idx)}</select></label><label>Date<input type="date" id="sdate" value="${esc(x.sd)}" max="${x.T}"></label></div>
       ${x.draft && x.sd !== x.T ? `<p>Séance commencée le ${dot(nice(x.sd))} Si tu la fais aujourd’hui, change la date.</p>` : ''}
       <div class="row between"><label class="ck"><input type="checkbox" id="low"${x.light ? ' checked' : ''}>Petite forme : une série de moins, pas de hausse</label>${x.draft ? '<button class="txt" data-a="clear">Effacer la saisie</button>' : ''}</div></section>
-      <section class="band">${s.ex.map(card).join('')}
+      <section class="band">${s.ex.map(card).join('')}${run()}
       <p class="mute">✓ valide la série avec la charge proposée si tu n’as rien saisi. Haltères : note le poids d’un seul. Pressé ? Arrête-toi après le quatrième exercice, les premiers comptent le plus. Une douleur dans une articulation : arrête et remplace l’exercice.</p><button class="go" data-a="savelift">Terminer la séance</button></section>
-      <section class="band"><h2>Ton programme sur 5 semaines</h2><div class="weeks">${x.prog.weeks.map((w, i) => `<div${i === x.prog.week ? ' aria-current="step"' : ''}><i style="height:${Math.round(w.sets / most * 90)}px"></i>${w.n}<br>${w.sets} séries<br>${w.rir} en réserve</div>`).join('')}</div>
+      <section class="band"><h2>Ton programme sur 5 semaines</h2><div class="weeks">${x.prog.weeks.map((w, i) => { const h = Math.round(w.sets / most * 90); return `<div${i === x.prog.week ? ' aria-current="step"' : ''}><i style="height:${h}px;margin-top:${90 - h}px"></i>${w.n}<br>${w.sets} séries<br>${w.rir} en<br>réserve</div>`; }).join('')}</div>
       <p>« En réserve » : le nombre de répétitions que tu pourrais encore faire en posant la barre. Chaque séance terminée fait avancer le cycle, quel que soit le jour. Après deux semaines d’arrêt, il repart au début.</p>
-      ${x.prog.sessions.map((q, i) => fold('prog-' + i, `${q.name}, ${q.min} min`, `<ul class="list">${q.ex.map(e => `<li><span>${esc(e.name)}<br><small>${e.g}</small></span><b>${e.sets} × ${e.lo} à ${e.hi}</b></li>`).join('')}</ul>`)).join('')}</section>
+      ${x.prog.sessions.map((q, i) => fold('prog-' + i, `${q.name}, ${q.min} min`, `<ul class="list">${q.ex.map(e => `<li><span>${esc(e.name)}<br><small>${e.g}</small></span><b>${e.sets} × ${e.lo} à ${e.hi}</b></li>`).join('')}<li><span>Tapis</span><b>${C.tread(q).min} min</b></li></ul>`)).join('')}</section>
       <section class="band"><h2>Séries par muscle cette semaine</h2>${Object.entries(x.prog.volume).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<div class="macro"><span>${g}</span><b>${fr(n)}</b><div class="bar"><i style="width:${C.clamp(n / 20 * 100, 0, 100)}%"></i></div></div>`).join('')}<p class="mute">Un développé compte aussi pour moitié pour les triceps, un tirage pour les biceps.</p></section>
       <section class="band"><h2>Historique</h2>${x.L.length ? x.L.slice(0, 30).map(l => fold('l-' + esc(l.id), `${nice(l.d)} : ${esc(l.name)}`, `<p class="mute">${lifted(l)}${l.deload ? ', semaine de décharge' : ''}</p><ul class="list">${l.ex.map(e => `<li><span>${esc(e.n)}</span><small>${show(e.sets)}</small></li>`).join('')}</ul><button class="txt" data-dell="${esc(l.id)}">Supprimer cette séance</button>`)).join('') : '<p>Ta première séance terminée apparaîtra ici.</p>'}</section>`;
   },
@@ -445,16 +452,17 @@ const ACT = {
       if (sets.length) ex.push({ n: e.name, rir: e.rir, sets });
     }
     if (!ex.length) return toast('Valide au moins une série avant de terminer');
+    const min = Math.round(C.num(v.tap?.reps) ?? (v.tap?.ok ? C.tread(x.s).min : 0)); if (min < 0 || min > 180) { redo.add('tap'); render(); $('reps-tap').focus(); return toast(`Tapis : ${fr(min, 0)} min semble faux, vérifie`); }
     const top = n => Math.max(0, ...histOf(x.L, n).filter(h => !h.deload).flatMap(h => h.sets.map(C.e1rm))), pr = x.prog.deload ? [] : ex.filter(e => C.KIND[e.n] !== 'c' && top(e.n) > 0 && Math.max(...e.sets.map(C.e1rm)) > top(e.n) + .01).map(e => e.n);
-    const id = uid(), k = mk('lift-', d), old = ui('s-' + x.key); put(k, id, { d, at: Date.now(), name: x.s.name, idx: x.idx, freq: x.p.freq, ...(x.prog.deload ? { deload: true } : {}), ex });
+    const id = uid(), k = mk('lift-', d), old = ui('s-' + x.key); put(k, id, { d, at: Date.now(), name: x.s.name, idx: x.idx, freq: x.p.freq, ...(x.prog.deload ? { deload: true } : {}), ...(min ? { run: { min, inc: v.tap.inc || 0 } } : {}), ex });
     drop('s-' + x.key); drop('pick'); restT = null; redo.clear(); location.hash = 'jour'; render(true);
     toast(pr.length ? `Séance enregistrée. Record : ${pr[0]}${pr.length > 1 ? ` et ${plural(pr.length - 1, 'autre')}` : ''}` : 'Séance enregistrée', () => { put(k, id, { del: 1 }); setUi('s-' + x.key, old); setUi('pick', { d: today(), f: x.p.freq, i: x.idx }); });
   },
   async coach() {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
-    const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, exercices: l.ex })) };
+    const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, tapis: l.run, exercices: l.ex })) };
     busy = true; coach = ''; render();
-    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
+    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, sd = date des derniers pas connus, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues, "tapis" = marche en fin de séance (min = minutes, inc = 1 si incliné).\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
     busy = false; soft();
   }
@@ -467,9 +475,13 @@ document.addEventListener('click', e => {
   if (D.done) {
     const k = D.done, w = ui('s-' + X.key)?.v?.[k] || {}, ok = !w.ok, id = k.split('-')[0];
     if (ok && D.kind !== 'c' && !(C.num(w.kg) > 0) && !(+D.kg > 0)) { $('kg-' + k).focus(); return toast('Note d’abord la charge de cette série'); }
-    edit(X.key, v => { const q = (v[k] ??= {}); q.ok = ok; if (ok) { if (C.num(q.kg) == null) q.kg = D.kg.replace('.', ','); if (!(C.num(q.reps) > 0)) q.reps = D.reps; } });
+    edit(X.key, v => { const q = (v[k] ??= {}); q.ok = ok; if (ok) { if (C.num(q.kg) == null) q.kg = D.kg.replace('.', ','); if (!(C.num(q.reps) > 0)) q.reps = D.reps; } else { if (q.kg === D.kg.replace('.', ',')) delete q.kg; if (q.reps === D.reps) delete q.reps; } }); // dévalidée : ce que ✓ avait rempli s'en va, sinon la série serait quand même comptée
     if (ok) { restT = Date.now() + D.rest * 1000; if (D.last) redo.delete(id); } render();
     const card = $('ex-' + id); if (ok && card?.matches('.done')) card.nextElementSibling?.scrollIntoView({ block: 'start' }); // exercice terminé : passe au suivant
+  }
+  if (D.run) { // le même bouton une seconde fois l'enlève
+    let on; edit(X.key, v => { const q = v.tap || {}; on = !(q.ok && q.inc === +D.run); if (on) v.tap = { reps: C.num(q.reps) > 0 ? q.reps : String(C.tread(X.s).min), inc: +D.run, ok: true }; else delete v.tap; });
+    redo.delete('tap'); if (on) restT = null; render();
   }
   if (D.who) { const go = pending.done; pending = null; try { imported(go(+D.who)); } catch (e) { say(e.message); } render(); }
   if (D.dell) { const l = lifts().find(q => q.id === D.dell), k = mk('lift-', l.d), { id, ...v } = l; put(k, id, { del: 1 }); render(); toast('Séance supprimée', () => put(k, id, v)); }

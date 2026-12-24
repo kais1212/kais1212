@@ -50,9 +50,11 @@ const Core = (() => {
     else if (three.length > 1 && mean(three.map(p => p.v)) < 6) tired.push(`${fr(r1(mean(three.map(p => p.v))))} h de sommeil par nuit ces derniers jours`);
     if (usual && pulse && pulse - usual >= 6) tired.push(`un pouls au repos ${Math.round(pulse - usual)} battements au-dessus de ton habitude`);
     const calm = from('rhr', 90, 45), now = from('rhr', 13), up = calm.length > 9 && now.length > 6 ? mean(now.map(p => p.v)) - mean(calm.map(p => p.v)) : 0; // dérive lente, invisible d'un jour à l'autre
+    // Pas et cardio sont des habitudes : sans import récent, les derniers jours connus valent mieux qu'une moyenne inventée
+    const sd = last('steps')?.d ?? null, seen = [sd, last('cardio')?.d].filter(Boolean).sort().pop(), ago = seen ? gap(seen, today) : 0;
     return {
       w: avg('w', 6) ?? last('w')?.v ?? null, wd: last('w')?.d ?? null, bf: avg('bf', 13) ?? last('bf')?.v ?? null, mm: last('mm')?.v ?? null,
-      steps: avg('steps', 13), sleep: avg('sleep', 6), rhr: avg('rhr', 13), cardio: from('cardio', 27).reduce((s, p) => s + p.v, 0) / 28,
+      steps: avg('steps', ago + 13, ago), sd, sleep: avg('sleep', 6), rhr: avg('rhr', 13), cardio: from('cardio', ago + 27, ago).reduce((s, p) => s + p.v, 0) / 28,
       rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, fat,
       pulseUp: up >= 7 ? { by: Math.round(up), now: Math.round(mean(now.map(p => p.v))) } : null
     };
@@ -126,7 +128,7 @@ const Core = (() => {
     4: [['Haut A', 'dvh tih epv tiv epl tri bic'], ['Bas A', 'squ fes leg isc mol abd'], ['Haut B', 'tra dvi row ecp epa bi2 tr2 epl'], ['Bas B', 'rdl prs isc leg mol abd']],
     5: [['Haut', 'dvh tra epv tih epl'], ['Bas', 'squ rdl leg isc mol'], ['Poussée', 'dvi epv ecp epl tri tr2'], ['Tirage', 'tiv row epa bic bi2 abd'], ['Jambes', 'prs fes leg isc mol']]
   };
-  const PHASE = [['Reprise', 3], ['Volume', 2], ['Volume', 2], ['Intensité', 1], ['Décharge', 4]], PAUSE = 14;
+  const PHASE = [['Départ', 3], ['Volume', 2], ['Volume', 2], ['Intensité', 1], ['Décharge', 4]], PAUSE = 14, RUN = 10; // RUN : minutes de tapis à la fin de chaque séance
 
   // Le cycle avance avec les séances faites, pas avec le calendrier : 3 séances une semaine et 5 la suivante ne le dérèglent pas
   function cycle(p, lifts, today) {
@@ -151,7 +153,7 @@ const Core = (() => {
         const rir = deload ? 4 : Math.max(1, reserve - (rest <= 75 ? 1 : 0) + (level ? 0 : 1));
         return { id, name: a[0], kind: a[2], alts: alts.map(q => q[0]), g, help, sets, lo, hi, rest, rir };
       });
-      return { name, ex, min: round((480 + ex.reduce((s, e) => s + e.sets * (e.rest + 40) + 60, 0)) / 60, 5) };
+      return { name, ex, min: round((480 + ex.reduce((s, e) => s + e.sets * (e.rest + 40) + 60, 0)) / 60 + RUN, 5) };
     });
     const volume = {}, add = (g, n) => { if (g) volume[g] = (volume[g] || 0) + n; };
     sessions.forEach(s => s.ex.forEach(e => { add(e.g, e.sets); add(e.help, e.sets / 2); }));
@@ -196,6 +198,11 @@ const Core = (() => {
     if (o.light) return { kg, reps: fit(next - 1), why: 'Petite forme : même charge, sans chercher à progresser' };
     const same = body && !kg ? '' : 'Même charge, '; // sans lest, il n'y a pas de charge à garder
     return { kg, reps: fit(next), why: next > low ? (same ? same + 'au' : 'Au') + ' moins une répétition de plus' : (same || 'Mêmes répétitions, ') + `en gardant ${rir} rép. en réserve` };
+  }
+  // Fin de séance : le tapis, incliné seulement quand les jambes sont fraîches et que rien ne demande de lever le pied
+  function tread(s, o = {}) {
+    const legs = s.ex.some(e => LEGS.includes(e.g)), easy = o.deload ? 'c’est la semaine de décharge' : o.light ? 'tu es en petite forme' : o.pulse ? 'ton pouls au repos est haut en ce moment' : '';
+    return { min: RUN, inc: legs || easy ? 0 : 1, why: easy ? `À plat et sans forcer : ${easy}` : legs ? 'Plutôt à plat : tes jambes viennent de travailler' : 'Plutôt incliné : tes jambes n’ont pas travaillé' };
   }
   function warmup(ex, kg) { // séries de montée avant les exercices lourds
     if (!(kg >= ({ b: 40, m: 40, d: 14 }[ex.kind] || Infinity))) return [];
@@ -339,6 +346,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - 3 * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

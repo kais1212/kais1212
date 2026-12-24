@@ -113,6 +113,28 @@ ui('séance : exercice terminé replié, remplacement, petite forme, autre date,
   await p.fill('#sdate', '2026-12-22'); await p.locator('#sdate').blur(); A.match(await txt(p, '.hero'), /commencée le mar\. 22 déc\./); await p.click('[data-a=savelift]'); A.deepEqual((await stored(p, 'lift-2026-12')).map(l => l.d), ['2026-12-22']);
   await go(p, 'seance'); A.equal(await txt(p, 'h1'), 'Bas A'); A.equal(await p.inputValue('#sdate'), DAY); await p.fill('#kg-squ-0', '100'); await p.click('#ok-squ-0'); await p.click('[data-a=clear]'); A.equal(await p.inputValue('#kg-squ-0'), ''); await p.click('#toast button'); A.equal(await p.inputValue('#kg-squ-0'), '100'); A.deepEqual(p.errors, []); await c.close();
 });
+ui('séance : une série dévalidée n’est plus comptée, ce qui est tapé reste', async () => {
+  const c = await device(), p = await open(c); await profile(p); await go(p, 'seance'); await p.fill('#kg-dvh-0', '80'); for (const i of [0, 1, 2]) await p.click(`#ok-dvh-${i}`); await p.click('[data-redo=dvh]');
+  await p.click('#ok-dvh-2'); A.equal(await p.inputValue('#kg-dvh-2'), ''); A.equal(await p.inputValue('#reps-dvh-2'), ''); A.equal(await p.getAttribute('#kg-dvh-2', 'placeholder'), '80 kg');
+  await p.fill('#reps-dvh-1', '5'); await p.click('#ok-dvh-1'); A.equal(await p.inputValue('#reps-dvh-1'), '5'); await p.click('#ok-dvh-1'); A.equal(await p.inputValue('#kg-dvh-1'), '80');
+  await p.click('[data-a=savelift]'); A.deepEqual((await stored(p, 'lift-2026-12'))[0].ex[0].sets, [{ kg: 80, reps: 6 }, { kg: 80, reps: 5 }]); A.deepEqual(p.errors, []); await c.close();
+});
+ui('tapis : un toucher suffit, à plat ou incliné, et il suit la séance', async () => {
+  const c = await device(); let p = await open(c); await profile(p); A.match(await txt(p, '.hero'), /Environ 75 min avec le tapis/); await go(p, 'seance'); const run = async () => (await stored(p, 'lift-2026-12')).sort((a, b) => a.at - b.at).map(l => l.run);
+  A.match(await txt(p, '#ex-tap'), /Plutôt incliné : tes jambes n’ont pas travaillé/); await p.fill('#kg-dvh-0', '80'); await p.click('#ok-dvh-0'); A.equal(await p.locator('#rest').count(), 1);
+  await p.click('[data-run="1"]'); A.match(await txt(p, '#ex-tap'), /Modifier[\s\S]*10 min de tapis incliné/); A.equal(await p.locator('#rest').count(), 0); // plus de repos à attendre
+  await p.click('[data-redo=tap]'); A.equal(await p.getAttribute('[data-run="1"]', 'aria-pressed'), 'true'); await p.click('[data-run="1"]'); A.equal(await p.getAttribute('[data-run="1"]', 'aria-pressed'), 'false'); A.equal(await p.inputValue('#reps-tap'), '');
+  await p.fill('#reps-tap', '15'); await p.click('[data-run="0"]'); A.match(await txt(p, '#ex-tap'), /15 min de tapis à plat/); await p.close();
+  p = await open(c, { hash: '#seance' }); A.match(await txt(p, '#ex-tap'), /15 min de tapis à plat/); await p.click('[data-a=savelift]'); A.match(await txt(p, '.hero'), /1 exercice, 1 série, 15 min de tapis à plat/); A.deepEqual(await run(), [{ min: 15, inc: 0 }]);
+  await p.clock.runFor(1000); await go(p, 'seance'); A.match(await p.locator('.band', { hasText: 'Historique' }).innerHTML(), /15 min de tapis à plat/); A.match(await txt(p, '#ex-tap'), /Plutôt à plat : tes jambes viennent de travailler/);
+  await p.fill('#kg-squ-0', '100'); await p.click('#ok-squ-0'); await p.fill('#reps-tap', '800'); await p.click('[data-a=savelift]'); A.match(await toast(p), /Tapis : 800 min semble faux/); A.equal(await p.evaluate(() => document.activeElement.id), 'reps-tap');
+  await p.fill('#reps-tap', ''); await p.click('[data-a=savelift]'); A.deepEqual((await run())[1], undefined); A.equal((await run()).length, 2); A.match(await txt(p, '.hero'), /1 exercice, 1 série\. Prochaine/); A.deepEqual(p.errors, []); await c.close(); // pas fait : rien de noté
+});
+ui('pas anciens : la cible ne bouge pas, et l’app demande un import au bout de quatre semaines', async () => {
+  const docs = account(); for (let i = 0; i < 30; i++) { const d = C.addDays('2026-12-24', -i); (docs['body-' + d.slice(0, 7)] ??= { items: {} }).items[d] = { t: 5, w: 82, bf: 21, steps: 9000, cardio: 10 }; }
+  const seen = []; for (const day of ['2026-12-24', '2027-01-12', '2027-02-10']) { const c = await device(), srv = server(structuredClone(docs)), p = await open(c, { time: day + 'T09:00:00', srv }); await p.waitForSelector('.macro'); const t = await txt(p, 'main'); seen.push([/Cible ([\d ]+) kcal/.exec(t)[1], /9 000[\s\S]*pas par jour/.test(t), /derniers pas connus datent du jeu\. 24 déc\. Réimporte/.test(t)]); A.deepEqual(p.errors, []); await c.close(); }
+  A.deepEqual(seen.map(s => s.slice(1)), [[true, false], [true, false], [true, true]]); A.equal(new Set(seen.map(s => s[0])).size, 1, JSON.stringify(seen));
+});
 ui('cinq semaines : séances, charges proposées, décharge, records', async () => {
   const c = await device(); let p = await open(c, { time: '2026-11-02T09:00:00' }), seen = []; await profile(p); await p.close();
   for (let i = 0; i < 20; i++) {
@@ -120,8 +142,9 @@ ui('cinq semaines : séances, charges proposées, décharge, records', async () 
     if (i % 4 === 0) seen.push(await txt(p, '#ex-dvh .why'), await p.getAttribute('#kg-dvh-0', 'placeholder')); const phase = await txt(p, '.hero p'); if (i === 16) A.match(phase, /Semaine 5 sur 5, décharge/);
     await (i % 4 ? quick : finish)(p); await p.click('[data-a=savelift]'); A.match(await txt(p, 'h1'), /c’est fait/); A.deepEqual(p.errors, []); await p.close();
   }
+  const feet = () => p.locator('.weeks i').evaluateAll(l => new Set(l.map(e => Math.round(e.getBoundingClientRect().bottom))).size); p = await open(c, { time: '2026-12-07T18:00:00', hash: '#seance' }); for (const width of [320, 390, 440, 820]) { await p.setViewportSize({ width, height: 800 }); A.equal(await feet(), 1, 'barres du cycle à ' + width); } await p.close();
   A.match(seen[0], /Première fois/); A.equal(seen[1], 'kg'); A.match(seen[2], /répétition de plus/); A.equal(seen[9], '50 kg'); A.match(seen[8], /Décharge/);
-  p = await open(c, { time: '2026-12-07T18:00:00', hash: '#seance' }); A.match(await txt(p, '.hero p'), /Semaine 1 sur 5, reprise/); A.equal(await p.locator('details[id^="l-"]').count(), 20); await go(p, 'corps'); A.match(await txt(p, 'main'), /Développé couché barre/); await c.close();
+  p = await open(c, { time: '2026-12-07T18:00:00', hash: '#seance' }); A.match(await txt(p, '.hero p'), /Semaine 1 sur 5, départ/); A.equal(await p.locator('details[id^="l-"]').count(), 20); await go(p, 'corps'); A.match(await txt(p, 'main'), /Développé couché barre/); await c.close();
 });
 
 ui('séance : une charge impossible bloque l’enregistrement et rouvre l’exercice', async () => {
