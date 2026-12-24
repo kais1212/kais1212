@@ -333,8 +333,13 @@ function imported(r) {
 }
 
 /* ---------- Actions ---------- */
-const AIERR = { rate_limited: 'Limite d’utilisation de Claude atteinte : réessaie plus tard.', session_expired: 'Reconnecte-toi à Claude, puis réessaie.', image_rejected: 'Photo illisible : essaie avec une autre.', refused: 'Claude n’a pas pu répondre à cette demande.' };
-function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = false; return AIERR[e?.code] || 'Claude est indisponible pour le moment. Réessaie plus tard.'; }
+const AIERR = {
+  not_granted: 'Claude n’est pas autorisé sur cette page. Recharge-la pour pouvoir l’autoriser.',
+  rate_limited: 'Limite d’utilisation de Claude atteinte : réessaie plus tard.', session_expired: 'Reconnecte-toi à Claude, puis réessaie.',
+  images_unavailable: 'Les photos ne passent pas ici : décris le repas avec des mots.', image_rejected: 'Photo illisible : essaie avec une autre.',
+  invalid_json: 'Claude n’a pas su estimer ce repas : précise les aliments et les quantités.', refused: 'Claude n’a pas pu répondre à cette demande.', empty_completion: 'Claude n’a pas pu répondre à cette demande.'
+};
+function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = false; return AIERR[e?.code] || (sample ? 'Claude est indisponible pour le moment. Réessaie plus tard.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
 const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('Copie refusée par le navigateur'); } };
 const ACT = {
   undo() { undo?.(); $('toast').className = ''; render(); },
@@ -373,7 +378,7 @@ const ACT = {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
     const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, exercices: l.ex })) };
     busy = true; coach = ''; render();
-    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée. Dans "repas_par_jour" : n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text; }
+    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée. Dans "repas_par_jour" : n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
     busy = false; soft();
   }
@@ -457,13 +462,13 @@ document.addEventListener('submit', async e => {
   }
   if (f === 'fai') {
     const t = v('ai-t').trim(), file = $('ai-f')?.files[0]; if (!t && !file) return toast('Décris le repas ou ajoute une photo');
-    const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Claude réfléchit…';
+    const b = e.target.querySelector('button'), show = () => tab() === 'repas' ? render() : soft(); b.disabled = true; b.textContent = 'Claude réfléchit…'; // réponse arrivée sur un autre écran : ne pas gêner la saisie
     try {
       const images = file ? { images: [await shrink(file).catch(() => { throw { code: 'image_rejected' }; })] } : {};
       const r = await sample.json(`Estime la nutrition de ce repas. Réponds uniquement par un tableau JSON, un élément par aliment, en comptant l'huile et les sauces probables : [{"n":"nom français court","g":grammes,"kcal":total,"p":protéines g,"c":glucides g,"f":lipides g}]. Valeurs totales pour la portion mangée, pas pour 100 g. Si la photo montre une étiquette nutritionnelle, utilise ses valeurs. Repas décrit : ${JSON.stringify(t || 'voir la photo')}`, images);
-      const l = (Array.isArray(r) ? r : []).map(q => ({ n: String(q?.n || 'Aliment').slice(0, 60), g: Math.round(C.num(q?.g) || 0), kcal: Math.round(C.num(q?.kcal) || 0), p: C.r1(C.num(q?.p) || 0), c: C.r1(C.num(q?.c) || 0), f: C.r1(C.num(q?.f) || 0) })).filter(q => q.g > 0 && q.kcal >= 0 && q.kcal < 5000).slice(0, 15);
-      if (!l.length) throw {}; ai = l; render();
-    } catch (err) { const m = aiError(err); if (sample) { b.disabled = false; b.textContent = 'Estimer avec Claude'; } else render(); toast(m); }
+      const l = [].concat(r ?? []).map(q => ({ n: String(q?.n || 'Aliment').slice(0, 60), g: Math.round(C.num(q?.g) || 0), kcal: Math.round(C.num(q?.kcal) || 0), p: C.r1(C.num(q?.p) || 0), c: C.r1(C.num(q?.c) || 0), f: C.r1(C.num(q?.f) || 0) })).filter(q => q.g > 0 && q.kcal >= 0 && q.kcal < 5000).slice(0, 15);
+      if (!l.length) throw { code: 'invalid_json' }; ai = l; show();
+    } catch (err) { const m = aiError(err); show(); toast(m); }
   }
 });
 addEventListener('hashchange', () => { swapping = null; food = null; render(true); }); addEventListener('resize', draw); addEventListener('online', flush);
