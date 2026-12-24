@@ -1,0 +1,5 @@
+# Jamais de données de santé dans ce dépôt (il est public)
+*.zip
+*.csv
+export*.xml
+node_modules/
