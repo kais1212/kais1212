@@ -7,7 +7,7 @@ const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fr(Math.abs(v), 2);
 const plural = (n, w) => `${fr(n, 0)} ${w}${n > 1 ? 's' : ''}`;
 const today = () => C.iso(new Date()), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const nice = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-const dot = s => s.endsWith('.') ? s : s + '.'; // « 24 déc. » porte déjà son point, « 24 mai » non
+const dot = s => s.endsWith('.') ? s : s + '.'; // « 24 déc. » porte déjà son point, « 24 mai » non
 const clone = o => JSON.parse(JSON.stringify(o));
 const GOAL = { auto: 'Automatique', seche: 'Sèche', recomp: 'Recomposition', maintien: 'Maintien', masse: 'Prise de masse' };
 const MEAL = C.MEALS.map(m => m[0]);
@@ -33,7 +33,7 @@ function merge(k, items) { // renvoie vrai si cet appareil a du plus récent
   for (const id in mine) if (!items[id] || (mine[id].t || 0) > (items[id].t || 0)) ahead = true;
   return ahead;
 }
-function purge() { // « Tout effacer », ici ou sur un autre appareil : retire ce qui date d'avant et renvoie les documents touchés
+function purge() { // « Tout effacer », ici ou sur un autre appareil : retire ce qui date d'avant et renvoie les documents touchés
   const t = store.profile?.wipe?.t, cut = []; if (!t) return cut;
   for (const k in store) {
     let n = 0; for (const id in store[k]) if (id !== 'wipe' && (store[k][id].t || 0) <= t) { delete store[k][id]; n++; }
@@ -142,7 +142,7 @@ function profileForm(p, st) {
 }
 function tips(x) {
   const o = [], { st, t, L, T } = x, r = st.rate != null && st.w ? st.rate / st.w * 100 : null, did = n => L.some(l => l.d === C.addDays(T, -n));
-  if (st.tired.length) o.push(`Signes de fatigue : ${st.tired.join(' et ')}. Ta séance est allégée d’une série par exercice ; tu peux l’annuler dans « Séance ».`);
+  if (st.tired.length) o.push(`Signes de fatigue : ${st.tired.join(' et ')}. Ta séance est allégée d’une série par exercice ; tu peux l’annuler dans « Séance ».`);
   else if (st.sleep && st.sleep < 6.5) o.push(`Tu dors ${fr(st.sleep)} h en moyenne. Vise 7 h : le muscle se construit surtout là.`);
   if (did(1) && did(2) && did(3)) o.push('Trois jours d’affilée : prends un jour de repos avant la prochaine séance.');
   if (L[0] && x.prog.away >= 14) o.push(`${x.prog.away} jours sans séance : le cycle repart en semaine 1, plus léger.`);
@@ -156,7 +156,7 @@ function tips(x) {
   if (st.comp && st.comp.lean < -1 && t?.goal === 'seche') o.push(`Masse maigre estimée à ${signed(st.comp.lean)} kg en ${st.comp.days} jours : garde les charges lourdes et les protéines hautes.`);
   if (t?.note) o.push(t.note);
   if (st.wd && C.gap(st.wd, T) > 10) o.push(`Ta dernière pesée date du ${nice(st.wd)} : pèse-toi ou réimporte tes données, tes calories en dépendent.`);
-  if (st.steps == null) o.push('Importe ton export Santé dans « Données » : tes calories tiendront compte de tes pas réels.');
+  if (st.steps == null) o.push('Importe ton export Santé dans « Données » : tes calories tiendront compte de tes pas réels.');
   return o;
 }
 
@@ -201,7 +201,7 @@ const V = {
       <section class="band">${s.ex.map(card).join('')}
       <p class="mute">✓ valide la série avec la charge proposée si tu n’as rien saisi. Haltères : note le poids d’un seul. Pressé ? Arrête-toi après le quatrième exercice, les premiers comptent le plus. Une douleur dans une articulation : arrête et remplace l’exercice.</p><button class="go" data-a="savelift">Terminer la séance</button></section>
       <section class="band"><h2>Ton programme sur 5 semaines</h2><div class="weeks">${x.prog.weeks.map((w, i) => `<div${i === x.prog.week ? ' aria-current="step"' : ''}><i style="height:${Math.round(w.sets / most * 90)}px"></i>${w.n}<br>${w.sets} séries<br>${w.rir} en réserve</div>`).join('')}</div>
-      <p>« En réserve » : le nombre de répétitions que tu pourrais encore faire en posant la barre. Chaque séance terminée fait avancer le cycle, quel que soit le jour. Après deux semaines d’arrêt, il repart au début.</p>
+      <p>« En réserve » : le nombre de répétitions que tu pourrais encore faire en posant la barre. Chaque séance terminée fait avancer le cycle, quel que soit le jour. Après deux semaines d’arrêt, il repart au début.</p>
       ${x.prog.sessions.map((q, i) => fold('prog-' + i, `${q.name}, ${q.min} min`, `<ul class="list">${q.ex.map(e => `<li><span>${esc(e.name)}<br><small>${e.g}</small></span><b>${e.sets} × ${e.lo} à ${e.hi}</b></li>`).join('')}</ul>`)).join('')}</section>
       <section class="band"><h2>Séries par muscle cette semaine</h2>${Object.entries(x.prog.volume).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<div class="macro"><span>${g}</span><b>${fr(n)}</b><div class="bar"><i style="width:${C.clamp(n / 20 * 100, 0, 100)}%"></i></div></div>`).join('')}<p class="mute">Un développé compte aussi pour moitié pour les triceps, un tirage pour les biceps.</p></section>
       <section class="band"><h2>Historique</h2>${x.L.length ? x.L.slice(0, 30).map(l => fold('l-' + esc(l.id), `${nice(l.d)} : ${esc(l.name)}`, `<p class="mute">${lifted(l)}${l.deload ? ', semaine de décharge' : ''}</p><ul class="list">${l.ex.map(e => `<li><span>${esc(e.n)}</span><small>${show(e.sets)}</small></li>`).join('')}</ul><button class="txt" data-dell="${esc(l.id)}">Supprimer cette séance</button>`)).join('') : '<p>Ta première séance terminée apparaîtra ici.</p>'}</section>`;
@@ -231,20 +231,21 @@ const V = {
   },
   reglages(x) {
     const ds = Object.keys(x.dd).filter(d => Object.keys(x.dd[d]).some(k => k !== 't' && k !== 'x')).sort();
+    const steps = (id, title, body) => ds.length < 3 ? `<h3 style="margin-top:24px">${title}</h3>${body}` : fold(id, title, body); // en clair tant que rien n'est importé
     return `<section class="hero"><h1>Relier tes données</h1><p>${ds.length ? `${plural(ds.length, 'jour')} de mesures, dernière le ${dot(nice(ds[ds.length - 1]))}` : 'Aucune mesure importée pour l’instant.'} <span id="status">${esc(status)}</span>.</p></section>
       <section class="band"><h2>Importer un fichier</h2><label>Export Santé, ou archive reçue de Zepp Life<input type="file" id="file" accept=".zip,.xml,.csv,application/zip,text/xml,text/csv"></label>
       ${pending?.groups ? `<div class="row" style="margin-top:14px">${pending.groups.map((g, i) => `<button data-who="${i}">Environ ${fr(g.w)} kg, ${plural(g.n, 'pesée')}</button>`).join('')}</div>` : ''}
       ${pending?.file ? `<form id="fpass" style="margin-top:14px"><label>Mot de passe reçu dans l’e-mail Zepp Life<input id="zip-pw" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label><button class="go" style="margin-top:12px">Ouvrir l’archive</button></form>` : ''}
       <p id="prog" class="mute" role="status" style="margin-top:10px">${esc(note || 'Lu dans ton téléphone, sans envoi du fichier. L’app garde les 24 derniers mois. Réimporter ne crée pas de doublons.')}</p>
-      ${fold('how-1', 'Exporter Santé', '<ol><li>Ouvre Santé et touche ta photo en haut à droite.</li><li>Tout en bas, touche « Exporter toutes les données Santé ».</li><li>Choisis « Enregistrer dans Fichiers », puis reviens ici et choisis ce fichier .zip.</li></ol><p>Poids, masse grasse, pas, sommeil, pouls au repos et séances sont lus d’un coup.</p>')}
-      ${fold('how-2', 'Exporter Zepp Life, avec la masse grasse et le muscle', '<ol><li>Dans Zepp Life, ouvre Profil, Paramètres, puis Sécurité et confidentialité.</li><li>Touche « Exercice des droits d’utilisateur », puis l’export des données, et coche les mesures corporelles.</li><li>Zepp t’envoie un e-mail avec l’archive et son mot de passe.</li><li>Enregistre l’archive dans Fichiers et choisis-la ici : l’app te demandera le mot de passe.</li></ol><p>Le chemin peut changer d’une version à l’autre. Sans export, recopie ta pesée dans « Corps ».</p>')}
+      ${steps('how-1', 'Exporter Santé', '<ol><li>Dans l’app Santé, touche ta photo ou tes initiales, en haut à droite.</li><li>Tout en bas, touche « Exporter toutes les données Santé ». La préparation peut prendre quelques minutes.</li><li>Choisis « Enregistrer dans Fichiers ».</li><li>Reviens ici, touche le champ ci-dessus et choisis le .zip tel quel, sans l’ouvrir.</li></ol><p>Poids, masse grasse, pas, sommeil, pouls au repos et séances sont lus d’un coup.</p>')}
+      ${steps('how-2', 'Exporter Zepp Life, avec la masse grasse et le muscle', '<ol><li>Ouvre la <a href="https://user.huami.com/privacy2/index.html#/">page d’export de Zepp</a>, choisis « Export data » et connecte-toi comme dans Zepp Life.</li><li>Coche les données du corps (« Body ») et prends la période la plus longue.</li><li>Zepp t’envoie un e-mail avec l’archive et son mot de passe.</li><li>Enregistre l’archive dans Fichiers, puis choisis-la ci-dessus sans l’ouvrir : l’app te demandera le mot de passe.</li></ol><p>Aussi possible dans Zepp Life : Profil, Paramètres, Sécurité et confidentialité, puis « Exercice des droits d’utilisateur ». Sans export, recopie ta pesée dans « Corps ».</p>')}
       ${fold('how-3', 'Envoyer Zepp Life dans Santé', '<ol><li>Ouvre Santé, touche ta photo, puis Apps.</li><li>Choisis Zepp Life et active tout ce qu’il propose d’écrire.</li></ol><p>Ton poids arrivera alors dans Santé à chaque pesée. Des utilisateurs signalent que la masse grasse et le muscle n’y passent pas : pour eux, garde l’archive Zepp Life.</p>')}</section>
-      <section class="band"><h2>Mise à jour rapide</h2><p>Pour éviter de tout réexporter, crée une fois ce Raccourci sur ton iPhone :</p><ol><li>« Rechercher des échantillons de Santé » : Poids, trié par date de début, le plus récent d’abord, limité à 1. Ajoute la même action pour la masse grasse et les pas si tu veux.</li><li>« Texte » : écris « poids » suivi du résultat, une ligne par mesure.</li><li>« Copier dans le presse-papiers ».</li></ol>
+      <section class="band"><h2>Mise à jour rapide</h2><p>Pour éviter de tout réexporter, crée une fois ce Raccourci sur ton iPhone :</p><ol><li>« Rechercher des échantillons de Santé » : Poids, trié par date de début, le plus récent d’abord, limité à 1. Ajoute la même action pour la masse grasse et les pas si tu veux.</li><li>« Texte » : écris « poids » suivi du résultat, une ligne par mesure.</li><li>« Copier dans le presse-papiers ».</li></ol>
       <form id="fquick"><label>Colle le résultat ici<textarea id="q-t" rows="4" placeholder="poids 81,2&#10;masse grasse 18,4&#10;pas 9000&#10;sommeil 7,2"></textarea></label><button class="go" style="margin-top:12px">Importer</button></form></section>
       <section class="band"><h2>Ce que chaque donnée change</h2><ul class="list">${[['Poids et repas', 'Ta dépense réelle, donc tes calories'], ['Masse grasse', x.p?.sex === 'f' ? 'Ton objectif automatique : sèche au-dessus de 28 % et jusqu’à 23 %, prise de masse sous 21 % et jusqu’à 25 %' : 'Ton objectif automatique : sèche au-dessus de 20 % et jusqu’à 15 %, prise de masse sous 13 % et jusqu’à 17 %'], ['Pas et cardio', 'Ta dépense estimée tant qu’elle n’est pas mesurée'], ['Sommeil et pouls au repos', 'Une séance allégée quand ils se dégradent'], ['Séries notées', 'La charge et les répétitions de la séance suivante']].map(([a, b]) => `<li><span>${a}<br><small>${b}</small></span></li>`).join('')}</ul></section>
       ${x.p ? `<section class="band"><h2>Profil et objectif</h2>${profileForm(x.p, x.st)}</section>` : ''}
       <section class="band"><h2>Tes données</h2><div class="row"><button data-a="backup">Copier une sauvegarde</button>${x.p ? '<button data-a="cycle">Recommencer le cycle de 5 semaines</button>' : ''}<button data-a="wipe">${wiping ? 'Confirmer : tout effacer' : 'Tout effacer'}</button></div>
-      <p class="mute" style="margin-top:18px">Une sauvegarde se recolle dans « Mise à jour rapide ». Ces calculs sont des estimations pour adulte en bonne santé et ne remplacent pas un avis médical. Diabète, maladie cardiaque ou rénale, grossesse, blessure ou trouble alimentaire : vois un professionnel avant de suivre le régime.</p></section>`;
+      <p class="mute" style="margin-top:18px">Une sauvegarde se recolle dans « Mise à jour rapide ». Ces calculs sont des estimations pour adulte en bonne santé et ne remplacent pas un avis médical. Diabète, maladie cardiaque ou rénale, grossesse, blessure ou trouble alimentaire : vois un professionnel avant de suivre le régime.</p></section>`;
   }
 };
 
@@ -252,7 +253,7 @@ const V = {
 const own = () => once('own', () => latest().filter(q => q.g > 0 && !C.known(q.n)).map(q => { const k = 100 / q.g; return { n: q.n, kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; }));
 function suggest() {
   const q = $('f-n').value.trim(); found = C.search(q, own());
-  $('sug').innerHTML = found.map((f, i) => `<button data-food="${i}"><span>${esc(f.n)}</span><small>${fr(f.kcal, 0)} kcal, ${fr(f.p, 0)} g prot.</small></button>`).join('') + (q.length > 1 ? `<button data-new="1"><span>Créer « ${esc(q)} »</span><small>avec son étiquette</small></button>` : '');
+  $('sug').innerHTML = found.map((f, i) => `<button data-food="${i}"><span>${esc(f.n)}</span><small>${fr(f.kcal, 0)} kcal, ${fr(f.p, 0)} g prot.</small></button>`).join('') + (q.length > 1 ? `<button data-new="1"><span>Créer « ${esc(q)} »</span><small>avec son étiquette</small></button>` : '');
 }
 function foodForm() {
   const f = food, last = f.fresh ? null : latest().find(q => q.n === f.n && q.g > 0), u = f.u, grams = last?.g || (u ? u.g : 100), byUnit = u && Math.abs(grams / u.g - Math.round(grams / u.g)) < .02;
@@ -312,7 +313,7 @@ setInterval(tick, 500);
 
 /* ---------- Import de fichiers ---------- */
 const say = m => { note = m; const p = $('prog'); if (p) p.textContent = m; };
-async function importFile(f, password) { // pending : ce qu'il manque pour finir, un mot de passe ou « laquelle de ces personnes es-tu »
+async function importFile(f, password) { // pending : ce qu'il manque pour finir, un mot de passe ou « laquelle de ces personnes es-tu »
   say('Lecture en cours…'); const input = $('file'); if (input) input.disabled = true; pending = null;
   try {
     const st = C.stats(days(), today());
@@ -328,7 +329,7 @@ function imported(r) {
   if (!profile() && (r.me.age || r.me.height)) setUi('me', r.me);
   if (!n) throw Error('Aucune mesure des 24 derniers mois dans ce fichier.');
   addDays(r.days);
-  say(`Importé : ${[[c('w'), 'pesée'], [c('bf'), 'mesure de masse grasse', 'mesures de masse grasse'], [c('mm'), 'mesure de muscle', 'mesures de muscle'], [c('steps'), 'jour de pas', 'jours de pas'], [c('sleep'), 'nuit'], [c('lift'), 'jour de musculation', 'jours de musculation']].filter(q => q[0]).map(([k, one, many]) => `${fr(k, 0)} ${k > 1 ? many || one + 's' : one}`).join(', ')}.${r.dropped ? ` ${plural(r.dropped, 'pesée')} d’une autre personne, laissée${r.dropped > 1 ? 's' : ''} de côté.` : ''}${profile() ? '' : ' Crée maintenant ton profil dans « Jour ».'}`);
+  say(`Importé : ${[[c('w'), 'pesée'], [c('bf'), 'mesure de masse grasse', 'mesures de masse grasse'], [c('mm'), 'mesure de muscle', 'mesures de muscle'], [c('steps'), 'jour de pas', 'jours de pas'], [c('sleep'), 'nuit'], [c('lift'), 'jour de musculation', 'jours de musculation']].filter(q => q[0]).map(([k, one, many]) => `${fr(k, 0)} ${k > 1 ? many || one + 's' : one}`).join(', ')}.${r.dropped ? ` ${plural(r.dropped, 'pesée')} d’une autre personne, laissée${r.dropped > 1 ? 's' : ''} de côté.` : ''}${profile() ? '' : ' Crée maintenant ton profil dans « Jour ».'}`);
   toast('Import terminé');
 }
 
@@ -437,7 +438,7 @@ document.addEventListener('submit', async e => {
     const o = { sex: v('p-sex'), age: Math.round(n('p-age')), height: n('p-height'), years, freq: +v('p-freq'), goal: v('p-goal'), equip: v('p-equip'), exclude: v('p-exclude').trim() }; for (const k of ['veg', 'nolac', 'nogluten', 'whey']) o[k] = $('p-' + k).checked;
     if (first) { o.start = today(); if (changed($('p-w')) || changed($('p-bf'))) addDays({ [today()]: { w, ...(bf != null ? { bf } : {}) } }, true); }
     const odd = C.banned(o.exclude).unknown; setProfile(o); e.target.reset(); render(first);
-    toast(odd.length ? `Enregistré. « ${odd[0]} » n’est pas dans ma liste d’aliments : si c’est une famille, écris les aliments un par un` : first ? 'Programme créé' : 'Profil enregistré');
+    toast(odd.length ? `Enregistré. « ${odd[0]} » n’est pas dans ma liste d’aliments : si c’est une famille, écris les aliments un par un` : first ? 'Programme créé' : 'Profil enregistré');
   }
   if (f === 'fbody') {
     const o = {}, L = { w: [30, 300], bf: [3, 65], mm: [10, 150] }, d = $('b-d'); for (const k in L) { const q = n('b-' + k); if (q == null) continue; if (q < L[k][0] || q > L[k][1]) return toast('Une valeur semble fausse, vérifie-la'); o[k] = C.r1(q); }
@@ -449,7 +450,7 @@ document.addEventListener('submit', async e => {
   if (f === 'fpass') importFile(pending.file, v('zip-pw').trim());
   if (f === 'fquick') {
     const s = v('q-t').trim(); let ok = 0;
-    if (s[0] === '{') try { // sauvegarde : redatée après un éventuel « Tout effacer », sinon elle repartirait à la synchronisation
+    if (s[0] === '{') try { // sauvegarde : redatée après un éventuel « Tout effacer », sinon elle repartirait à la synchronisation
       const o = JSON.parse(s), cut = store.profile?.wipe?.t || 0;
       if (o.coach === 1) for (const k in o.store) if (/^(profile|(body|food|lift)-\d{4}-\d\d)$/.test(k)) {
         const items = {}; for (const id in o.store[k]) if (id !== 'wipe' && /^[\w-]+$/.test(id)) items[id] = { ...o.store[k][id], t: Math.max(o.store[k][id].t || 0, cut + 1) };
