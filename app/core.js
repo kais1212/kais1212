@@ -16,22 +16,31 @@ const Core = (() => {
 
   /* ---------- Tendances ---------- */
   const series = (days, k, from, to) => Object.keys(days).filter(d => days[d][k] != null && d >= from && d <= to).sort().map(d => ({ d, v: days[d][k] }));
+  // Pesée trop loin de ses voisines : une autre personne ou une autre balance. Elle reste affichée, mais ne compte pas
+  function odd(days, from, to) {
+    const l = series(days, 'w', from, to).map(p => ({ ...p, n: dayNum(p.d) }));
+    return new Set(l.filter(p => {
+      const near = l.filter(q => q !== p && Math.abs(q.n - p.n) <= 10).map(q => q.v).sort((a, b) => a - b), m = near[near.length >> 1];
+      return near.length > 2 && Math.abs(p.v - m) > m * .04;
+    }).map(p => p.d));
+  }
   function slope(pts) { // unité par jour
     const x = pts.map(p => dayNum(p.d)), mx = mean(x), my = mean(pts.map(p => p.v)), den = x.reduce((s, a) => s + (a - mx) ** 2, 0);
     return den ? pts.reduce((s, p, i) => s + (x[i] - mx) * (p.v - my), 0) / den : 0;
   }
   function stats(days, today) {
-    const from = (k, a, b = 0) => series(days, k, addDays(today, -a), addDays(today, -b)), avg = (...a) => mean(from(...a).map(p => p.v));
-    const last = k => series(days, k, '0000', today).pop() || null;
+    const out = odd(days, addDays(today, -365), today), sure = (k, l) => ['w', 'bf', 'mm'].includes(k) ? l.filter(p => !out.has(p.d)) : l;
+    const from = (k, a, b = 0) => sure(k, series(days, k, addDays(today, -a), addDays(today, -b))), avg = (...a) => mean(from(...a).map(p => p.v));
+    const last = k => sure(k, series(days, k, '0000', today)).pop() || null;
     const w28 = from('w', 27), span = w28.length ? gap(w28[0].d, w28[w28.length - 1].d) : 0;
     const comp = (() => { // masse grasse et maigre : première semaine contre dernière semaine, sur 8 semaines
-      const p = Object.keys(days).filter(d => d > addDays(today, -56) && d <= today && days[d].w && days[d].bf).sort(), end = p[p.length - 1];
+      const p = Object.keys(days).filter(d => d > addDays(today, -56) && d <= today && days[d].w && days[d].bf && !out.has(d)).sort(), end = p[p.length - 1];
       if (p.length < 4 || gap(p[0], end) < 21) return null;
       const a = p.filter(d => d < addDays(p[0], 7)), b = p.filter(d => d > addDays(end, -7));
       const f = l => mean(l.map(d => days[d].w * days[d].bf / 100)), m = l => mean(l.map(d => days[d].w * (1 - days[d].bf / 100)));
       return { fat: r1(f(b) - f(a)), lean: r1(m(b) - m(a)), days: gap(p[0], end) };
     })();
-    const log = series(days, 'bf', addDays(today, -365), today), fat = log.map((p, i) => { // masse grasse lissée sur 14 jours, à chaque pesée
+    const log = from('bf', 365), fat = log.map((p, i) => { // masse grasse lissée sur 14 jours, à chaque pesée
       let sum = 0, n = 0; for (let j = i; j >= 0 && gap(log[j].d, p.d) < 14; j--) { sum += log[j].v; n++; }
       return r1(sum / n);
     });
@@ -39,10 +48,12 @@ const Core = (() => {
     if (night != null && night < 5.5) tired.push(`une nuit de ${fr(night)} h`);
     else if (three.length > 1 && mean(three.map(p => p.v)) < 6) tired.push(`${fr(r1(mean(three.map(p => p.v))))} h de sommeil par nuit ces derniers jours`);
     if (usual && pulse && pulse - usual >= 6) tired.push(`un pouls au repos ${Math.round(pulse - usual)} battements au-dessus de ton habitude`);
+    const calm = from('rhr', 90, 45), now = from('rhr', 13), up = calm.length > 9 && now.length > 6 ? mean(now.map(p => p.v)) - mean(calm.map(p => p.v)) : 0; // dérive lente, invisible d'un jour à l'autre
     return {
       w: avg('w', 6) ?? last('w')?.v ?? null, wd: last('w')?.d ?? null, bf: avg('bf', 13) ?? last('bf')?.v ?? null, mm: last('mm')?.v ?? null,
       steps: avg('steps', 13), sleep: avg('sleep', 6), rhr: avg('rhr', 13), cardio: from('cardio', 27).reduce((s, p) => s + p.v, 0) / 28,
-      rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, fat
+      rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, fat,
+      pulseUp: up >= 7 ? { by: Math.round(up), now: Math.round(mean(now.map(p => p.v))) } : null
     };
   }
 
@@ -77,7 +88,8 @@ const Core = (() => {
     if (goal === 'seche') kcal = Math.max(kcal, tdee - w * .0075 * 1100); // jamais plus de 0,75 % du poids par semaine
     kcal = round(Math.max(kcal, bmr, p.sex === 'f' ? 1300 : 1600), 10);
     const ref = Math.min(w, 27 * (p.height / 100) ** 2); // évite des protéines excessives en cas de surpoids
-    const prot = Math.round(ref * (goal === 'seche' ? 2.2 : goal === 'recomp' ? 2.1 : 1.8)), fat = Math.round(Math.max(ref * .7, kcal * .26 / 9));
+    const lean = st.bf != null ? w * (1 - st.bf / 100) : null; // masse grasse connue : les protéines suivent la masse maigre
+    const prot = Math.round(lean ? clamp(lean * (goal === 'seche' ? 2.6 : goal === 'recomp' ? 2.5 : 2.1), ref * 1.6, ref * 2.2) : ref * (goal === 'seche' ? 2.2 : goal === 'recomp' ? 2.1 : 1.8)), fat = Math.round(Math.max(ref * .7, kcal * .26 / 9));
     return { kcal, p: prot, c: Math.max(50, Math.round((kcal - prot * 4 - fat * 9) / 4)), f: fat, tdee: round(tdee, 10), bmr: Math.round(bmr), goal, measured, full: full.length, note, until: p.goal !== 'auto' ? null : goal === 'seche' ? CUT[1] + sexed(p) : goal === 'masse' ? BULK[1] + sexed(p) : null };
   }
 
@@ -282,6 +294,6 @@ const Core = (() => {
       return { role: f.role, n: n.replace(/ cuit(e?s?)( |$)/, ' cru$1$2'), g: raw, u: units(n, raw) };
     }).sort((a, b) => 'PCVRF'.indexOf(a.role) - 'PCVRF'.indexOf(b.role) || b.g - a.g);
   }
-  return { iso, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, banned, MEALS, mealAt, menu, shopping };
+  return { iso, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, banned, MEALS, mealAt, menu, shopping };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

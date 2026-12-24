@@ -1,7 +1,7 @@
 const test = require('node:test'), A = require('node:assert');
 const C = require('../app/core.js');
 const T = '2026-12-24', P = { sex: 'm', age: 30, height: 180, freq: 4, goal: 'auto', equip: 'salle', start: '2026-12-01', years: 3 };
-const back = n => C.addDays(T, -n), near = (a, b, e, m) => A.ok(Math.abs(a - b) <= e, m || `${a} loin de ${b}`);
+const back = n => C.addDays(T, -n), dayParity = s => C.dayNum(s) % 2, near = (a, b, e, m) => A.ok(Math.abs(a - b) <= e, m || `${a} loin de ${b}`);
 
 test('nombres et dates', () => {
   A.equal(C.num('1 234,5'), 1234.5); A.equal(C.num('9\u202f120'), 9120); A.equal(C.num(''), null); A.equal(C.num('abc'), null);
@@ -16,6 +16,22 @@ test('tendances : rythme, gras et maigre, fatigue', () => {
   A.match(C.stats({ ...d, [T]: { ...d[T], sleep: 4.5 } }, T).tired[0], /nuit de 4,5 h/);
   A.match(C.stats({ ...d, [T]: { sleep: 7, rhr: 63 }, [back(1)]: { sleep: 7, rhr: 63 }, [back(2)]: { sleep: 7, rhr: 63 } }, T).tired[0], /8 battements/);
   const none = C.stats({}, T); A.equal(none.w, null); A.equal(none.comp, null); A.equal(C.targets(P, none, {}, T), null);
+});
+test('pesée aberrante : ignorée, sans masquer un vrai changement', () => {
+  const d = {}; for (let i = 0; i < 60; i++) d[back(i)] = { w: 82 + i * .1, bf: 22, mm: 60 }; // 0,85 % par semaine
+  const base = C.stats(d, T); A.equal(C.odd(d, back(365), T).size, 0); near(base.rate, -.7, .01);
+  for (const i of [0, 3, 12, 27]) { const s = C.stats({ ...d, [back(i)]: { w: 76.5, bf: 12, mm: 70 } }, T); A.deepEqual([...C.odd({ ...d, [back(i)]: { w: 76.5 } }, back(365), T)], [back(i)]); near(s.rate, base.rate, .03); near(s.w, base.w, .1); near(s.bf, 22, .01); A.equal(s.mm, 60); }
+  const scale = {}; for (let i = 0; i < 40; i++) scale[back(i)] = { w: i < 12 ? 77 : 82 }; near(C.stats(scale, T).w, 77, .01); // nouvelle balance : acceptée une fois confirmée
+  A.equal(C.odd({ [T]: { w: 70 }, [back(4)]: { w: 82 }, [back(8)]: { w: 82 } }, back(365), T).size, 0); // trop peu de voisines pour juger
+});
+test('pouls au repos : une hausse lente est signalée', () => {
+  const d = {}; for (let i = 0; i < 91; i++) d[back(i)] = { rhr: i < 14 ? 66 : i < 45 ? 61 : 57 };
+  A.deepEqual(C.stats(d, T).pulseUp, { by: 9, now: 66 }); A.deepEqual(C.stats(d, T).tired, []);
+  for (const k in d) d[k] = { rhr: 60 + dayParity(k) }; A.equal(C.stats(d, T).pulseUp, null); A.equal(C.stats({ [T]: { rhr: 90 } }, T).pulseUp, null);
+});
+test('protéines : selon la masse maigre quand elle est connue', () => {
+  const p = (w, bf, goal, o) => { const t = C.targets({ ...P, goal, ...o }, { w, bf, steps: 8000, rate: null }, {}, T); return t.p; };
+  near(p(84, 25, 'seche', { height: 178 }), 164, 1); A.ok(p(70, 10, 'seche') <= 70 * 2.2); A.ok(p(120, 42, 'seche') >= 27 * 1.8 ** 2 * 1.6 - 1); near(p(80, null, 'seche'), 176, 1); near(p(75, 12, 'masse'), 139, 1);
 });
 test('objectif automatique : ne change pas d’avis autour du seuil', () => {
   const g = (...fat) => C.suggestGoal(P, { fat });

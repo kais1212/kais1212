@@ -144,6 +144,7 @@ function tips(x) {
   const o = [], { st, t, L, T } = x, r = st.rate != null && st.w ? st.rate / st.w * 100 : null, did = n => L.some(l => l.d === C.addDays(T, -n));
   if (st.tired.length) o.push(`Signes de fatigue : ${st.tired.join(' et ')}. Ta séance est allégée d’une série par exercice ; tu peux l’annuler dans « Séance ».`);
   else if (st.sleep && st.sleep < 6.5) o.push(`Tu dors ${fr(st.sleep)} h en moyenne. Vise 7 h : le muscle se construit surtout là.`);
+  if (st.pulseUp) o.push(`Ton pouls au repos est monté de ${st.pulseUp.by} battements en deux mois environ, à ${st.pulseUp.now}. Dors plus et garde des charges faciles cette semaine. Si ça dure ou si tu te sens mal, vois un médecin.`);
   if (did(1) && did(2) && did(3)) o.push('Trois jours d’affilée : prends un jour de repos avant la prochaine séance.');
   if (L[0] && x.prog.away >= 14) o.push(`${x.prog.away} jours sans séance : le cycle repart en semaine 1, plus léger.`);
   const month = L.filter(l => l.d > C.addDays(T, -28)).length / 4, to = C.clamp(Math.round(month), 3, 5);
@@ -222,11 +223,11 @@ const V = {
   corps(x) {
     const M = { w: 'Poids (kg)', bf: 'Masse grasse (%)', mm: 'Masse musculaire (kg)', steps: 'Pas', sleep: 'Sommeil (h)', rhr: 'Pouls au repos', lift: 'Musculation (min)', cardio: 'Cardio (min)' }, c = x.st.comp, best = {};
     x.L.slice().reverse().forEach(l => l.ex.forEach(e => { const q = C.KIND[e.n] === 'c' ? 0 : Math.max(0, ...e.sets.filter(s => s.reps <= 12).map(C.e1rm)); if (q > 0 && !l.deload) (best[e.n] ??= []).push(q); }));
-    const weigh = Object.keys(x.dd).filter(d => x.dd[d].w || x.dd[d].bf || x.dd[d].mm).sort().reverse().slice(0, 12);
+    const weigh = Object.keys(x.dd).filter(d => x.dd[d].w || x.dd[d].bf || x.dd[d].mm).sort().reverse().slice(0, 12), out = C.odd(x.dd, C.addDays(x.T, -100), x.T);
     return `<section class="hero"><h1>${c ? `${signed(c.fat)} kg de gras, ${signed(c.lean)} kg de masse maigre` : 'Ton évolution'}</h1><p>${c ? `Estimation sur ${c.days} jours. ` : 'Quatre pesées avec masse grasse sur trois semaines suffisent pour séparer gras et masse maigre. '}Une balance à impédance varie avec l’eau du corps : pèse-toi le matin à jeun et regarde la tendance, pas la mesure du jour.</p></section>
       <section class="band"><label>Mesure<select id="metric" style="max-width:320px;display:block">${opt(M, metric)}</select></label><svg class="chart" id="chart" role="img" aria-label="${M[metric]}, 90 derniers jours" style="margin-top:14px"></svg></section>
       <section class="band"><h2>Ajouter une pesée</h2><form id="fbody"><div class="fields"><label>Date<input type="date" id="b-d" max="${x.T}" value="${x.T}"></label><label>Poids (kg)<input id="b-w" inputmode="decimal"></label><label>Masse grasse (%)<input id="b-bf" inputmode="decimal"></label><label>Muscle (kg)<input id="b-mm" inputmode="decimal"></label></div><button class="go">Enregistrer</button></form>
-      ${weigh.length ? `<div style="margin-top:18px">${fold('weigh', 'Dernières pesées', `<ul class="list">${weigh.map(d => { const q = x.dd[d]; return `<li><span>${nice(d)}</span><small>${[q.w && fr(q.w) + ' kg', q.bf && fr(q.bf) + ' %', q.mm && fr(q.mm) + ' kg de muscle'].filter(Boolean).join(', ')}</small><button class="txt" data-delw="${esc(d)}">Supprimer</button></li>`; }).join('')}</ul>`)}</div>` : ''}</section>
+      ${weigh.length ? `<div style="margin-top:18px">${fold('weigh', 'Dernières pesées', `<ul class="list">${weigh.map(d => { const q = x.dd[d]; return `<li><span>${nice(d)}</span><small>${[q.w && fr(q.w) + ' kg', q.bf && fr(q.bf) + ' %', q.mm && fr(q.mm) + ' kg de muscle', out.has(d) && 'ignorée : trop loin des autres'].filter(Boolean).join(', ')}</small><button class="txt" data-delw="${esc(d)}">Supprimer</button></li>`; }).join('')}</ul>`)}</div>` : ''}</section>
       <section class="band"><h2>Force estimée (1 rép. max)</h2>${Object.keys(best).length ? `<ul class="list">${Object.entries(best).map(([n, a]) => `<li><span>${esc(n)}</span><b>${fr(a[a.length - 1], 0)} kg</b><small>${a.length > 1 ? signed(Math.round(a[a.length - 1] - a[0])) + ' kg' : 'premier relevé'}</small></li>`).join('')}</ul>` : '<p>Se remplit avec tes séries de 12 répétitions ou moins.</p>'}</section>`;
   },
   reglages(x) {
@@ -304,7 +305,8 @@ function draw() {
   if (a.length < 2) { el.innerHTML = '<text x="0" y="40">Pas assez de mesures sur 90 jours.</text>'; return; }
   const x0 = C.dayNum(a[0].d), x1 = C.dayNum(T), vs = a.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * .1 || 1;
   const X = d => 48 + (C.dayNum(d) - x0) / (x1 - x0 || 1) * (W - 60), Y = v => 14 + (hi + pad - v) / (hi - lo + 2 * pad) * (H - 46);
-  const avg = a.map(p => ({ d: p.d, v: C.mean(a.filter(q => q.d <= p.d && q.d > C.addDays(p.d, -7)).map(q => q.v)) }));
+  const out = ['w', 'bf', 'mm'].includes(metric) ? C.odd(days(), C.addDays(T, -100), T) : new Set(), kept = a.filter(p => !out.has(p.d));
+  const avg = kept.map(p => ({ d: p.d, v: C.mean(kept.filter(q => q.d <= p.d && q.d > C.addDays(p.d, -7)).map(q => q.v)) }));
   el.innerHTML = [...new Set([hi, (hi + lo) / 2, lo])].map(v => `<line x1="48" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="0" y="${Y(v) + 4}">${fr(v, hi > 99 ? 0 : 1)}</text>`).join('') + a.map(p => `<circle cx="${X(p.d)}" cy="${Y(p.v)}" r="2.5" fill="var(--mute)" opacity=".6"/>`).join('') +
     `<polyline points="${avg.map(p => X(p.d) + ',' + Y(p.v)).join(' ')}" fill="none" stroke="var(--redink)" stroke-width="3" stroke-linejoin="round"/><text x="48" y="${H - 4}">${nice(a[0].d)}</text><text x="${W}" y="${H - 4}" text-anchor="end">ligne : moyenne 7 jours</text>`;
 }
@@ -379,7 +381,7 @@ const ACT = {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
     const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, exercices: l.ex })) };
     busy = true; coach = ''; render();
-    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée. Dans "repas_par_jour" : n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
+    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
     busy = false; soft();
   }
@@ -443,7 +445,8 @@ document.addEventListener('submit', async e => {
   if (f === 'fbody') {
     const o = {}, L = { w: [30, 300], bf: [3, 65], mm: [10, 150] }, d = $('b-d'); for (const k in L) { const q = n('b-' + k); if (q == null) continue; if (q < L[k][0] || q > L[k][1]) return toast('Une valeur semble fausse, vérifie-la'); o[k] = C.r1(q); }
     if (!Object.keys(o).length) return toast('Saisis au moins une valeur');
-    addDays({ [changed(d) && d.value && d.value <= today() ? d.value : today()]: o }, true); e.target.reset(); render(); toast('Mesure enregistrée');
+    const T = today(), day = changed(d) && d.value && d.value <= T ? d.value : T; addDays({ [day]: o }, true); e.target.reset(); render();
+    toast(o.w && C.odd(days(), C.addDays(T, -365), T).has(day) ? 'Enregistrée, mais ignorée : trop loin de tes autres pesées' : 'Mesure enregistrée');
   }
   if (f === 'ffind') { const q = v('f-n').trim(); if (!q) return; food = found[0] || { n: q.slice(0, 60), fresh: true }; render(); $(food.fresh ? 'f-kcal' : 'f-g').focus(); }
   if (f === 'ffood') { const q = readFood(); if (!q) return toast(food.fresh ? 'Vérifie les valeurs et la quantité' : 'Vérifie la quantité'); addFood([q], fday(), +v('f-m')); food = null; render(); }
