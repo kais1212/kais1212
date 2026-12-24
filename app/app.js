@@ -19,7 +19,7 @@ const store = {}, dirty = new Set(), LS = 'coach:';
 let remote = null, synced = false, flushing = false, tries = 0, warned = false, status = 'Enregistré sur cet appareil';
 const ls = {
   get(k) { try { return localStorage.getItem(LS + k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(LS + k, v); } catch { if (!remote && !warned) { warned = true; setTimeout(() => toast('Ce navigateur refuse d’enregistrer : tes données seront perdues en fermant la page')); } } },
+  set(k, v) { const put = () => localStorage.setItem(LS + k, v); try { try { put(); } catch { ls.del('shots'); put(); } } catch { if (!remote && !warned) { warned = true; setTimeout(() => toast('Ce navigateur refuse d’enregistrer : tes données seront perdues en fermant la page')); } } },
   del(k) { try { localStorage.removeItem(LS + k); } catch {} },
   json(k) { try { return JSON.parse(ls.get(k)); } catch { return null; } }
 };
@@ -71,6 +71,7 @@ const mealsOf = d => Object.entries(store[mk('food-', d)] || {}).filter(([, m]) 
 const slotOf = m => { if (m.m != null) return m.m; const h = new Date(m.at); return C.mealAt(h.getHours() + h.getMinutes() / 60); };
 const latest = () => once('latest', () => [...new Map(Object.values(meals()).sort((a, b) => a.at - b.at).map(q => [q.n, q])).values()].reverse().sort((a, b) => b.at - a.at)); // dernière fois que chaque aliment a été noté
 const nowSlot = () => slotOf({ at: Date.now() });
+const placed = (t, d, m) => { const w = C.whenIn(t); return { d: w.back ? C.addDays(C.iso(new Date()), -w.back) : d, m: w.m ?? m }; }; // « à midi », « hier soir » : le repas va au moment dit. « Hier » suit le calendrier, même écrit à 1 h du matin
 function addDays(o, manual) { // ajoute des mesures sans effacer les autres du même jour
   const cur = days(), ks = new Set();
   for (const d in o) {
@@ -94,8 +95,8 @@ function toast(msg, back) { const el = $('toast'); el.innerHTML = `<span>${esc(m
 
 function ctx() {
   const p = profile(), T = today(), dd = days(), L = lifts(), st = once('st' + T, () => C.stats(dd, T)), intake = once('intake', () => {
-    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, s: new Set() }); q.kcal += m.kcal; q.s.add(slotOf(m)); }
-    for (const d in o) o[d] = { kcal: o[d].kcal, n: o[d].s.size }; return o;
+    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: new Set() }); q.kcal += m.kcal; q.p += m.p || 0; q.s.add(slotOf(m)); }
+    for (const d in o) o[d] = { kcal: o[d].kcal, p: Math.round(o[d].p), n: o[d].s.size }; return o;
   });
   if (!p) return { p, T, dd, st, intake, L };
   const t = C.targets(p, st, intake, T), goal = t?.goal || 'recomp', prog = C.program(p, goal, T, L), last = L[0], pick = ui('pick'), low = ui('low');
@@ -146,7 +147,7 @@ function profileForm(p, st) {
 }
 function tips(x) {
   const o = [], { st, t, L, T } = x, r = st.rate != null && st.w ? st.rate / st.w * 100 : null, did = n => L.some(l => l.d === C.addDays(T, -n));
-  if (st.tired.length) o.push(`Signes de fatigue : ${st.tired.join(' et ')}. Ta séance est allégée d’une série par exercice ; tu peux l’annuler dans « Séance ».`);
+  if (st.tired.length) o.push(`Signes de fatigue : ${st.tired.join(' et ')}. ${x.prog.deload ? 'Tu es en semaine de décharge : ta séance est déjà légère.' : x.light ? 'Ta séance est allégée d’une série par exercice ; tu peux l’annuler dans « Séance ».' : 'Tu gardes ta séance complète : baisse les charges si ça ne va pas.'}`);
   else if (st.sleep && st.sleep < 6.5) o.push(`Tu dors ${fr(st.sleep)} h en moyenne. Vise 7 h : le muscle se construit surtout là.`);
   if (st.pulseUp) o.push(`Ton pouls au repos est monté de ${st.pulseUp.by} battements en deux mois environ, à ${st.pulseUp.now}. Dors plus et garde des charges faciles cette semaine. Si ça dure ou si tu te sens mal, vois un médecin.`);
   if (did(1) && did(2) && did(3)) o.push('Trois jours d’affilée : prends un jour de repos avant la prochaine séance.');
@@ -155,7 +156,7 @@ function tips(x) {
   if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) o.push(`Tu fais ${fr(month)} séances par semaine en ce moment. Passe à ${to} dans « Données » : ${to < x.p.freq ? 'chaque muscle reviendra plus souvent' : 'le travail sera mieux réparti'}.`);
   if (t && r != null && !t.measured) {
     if (t.goal === 'seche' && r < -1) o.push(`Tu perds ${fr(-r)} % de ton poids par semaine : trop vite, tu risques du muscle. Ajoute 150 à 200 kcal par jour.`);
-    if (t.goal === 'seche' && r > -.2) o.push('Ton poids ne baisse presque pas. Note tous tes repas pendant deux semaines : l’app recalculera ta cible sur ta vraie dépense.');
+    if (t.goal === 'seche' && r > -.2 && (x.p.start || '') <= C.addDays(T, -14)) o.push('Ton poids ne baisse presque pas. Note tous tes repas pendant deux semaines : l’app recalculera ta cible sur ta vraie dépense.');
     if (t.goal === 'masse' && r > .5) o.push('Tu prends vite : la part de gras augmente. Enlève 150 kcal par jour.');
   }
   if (st.comp && st.comp.lean < -1 && t?.goal === 'seche') o.push(`Masse maigre estimée à ${signed(st.comp.lean)} kg en ${st.comp.days} jours : garde les charges lourdes et les protéines hautes.`);
@@ -219,7 +220,7 @@ const V = {
     return `<section class="hero"><div class="row between"><h1>${fr(e.kcal, 0)} / ${fr(x.t.kcal, 0)} kcal</h1><label>Jour<input type="date" id="fday" value="${d}" max="${x.T}"></label></div><div style="margin-top:16px">${macros(e, x.t)}</div></section>
       <section class="band"><h2>Noter un repas</h2>${photoBar()}<div id="shots">${cards()}</div><div class="grid ways"><div>${food ? foodForm() : `<h3>${photoBar() ? 'Ou cherche' : 'Cherche'} un aliment</h3><form id="ffind"><label>Aliment<input id="f-n" autocomplete="off" autocapitalize="none" enterkeyhint="search" placeholder="riz, œufs, skyr"></label></form><div class="sug" id="sug"></div>
         ${recent.length ? `<p class="mute" style="margin:14px 0 8px">Récents, même quantité</p><div class="row">${recent.map(q => `<button data-again="${esc(q.n)}">${esc(q.n)}${q.g ? `, ${C.units(q.n, q.g) || q.g + ' g'}` : ''}</button>`).join('')}</div>` : ''}`}</div>
-      ${sample !== null ? `<div><h3>Ou écris ton repas</h3><form id="fai"><label>Ce que tu as mangé<textarea id="ai-t" rows="2" placeholder="Une assiette de couscous au poulet, un yaourt"></textarea></label><button style="margin-top:12px">Estimer avec Claude</button></form></div>` : ''}</div></section>
+      ${sample !== null ? `<div><h3>Ou écris ton repas</h3><form id="fai"><label>Ce que tu as mangé<textarea id="ai-t" rows="2" placeholder="À midi, une assiette de couscous au poulet et un yaourt"></textarea></label><button style="margin-top:12px">Estimer avec Claude</button></form></div>` : ''}</div></section>
       <section class="band"><h2>${d === x.T ? 'Mangé aujourd’hui' : 'Mangé ' + nice(d)}</h2><div class="grid">${MEAL.map((name, i) => { const y = before.filter(q => slotOf(q) === i); return `<div><div class="row between"><h3>${name}${slots[i].length ? `, ${fr(C.total(slots[i]).kcal, 0)} kcal` : ''}</h3>${!slots[i].length && y.length ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}</div>${slots[i].length ? `<ul class="list">${slots[i].map(q => foodLine(q)).join('')}</ul>` : '<p class="mute">Rien de noté.</p>'}</div>`; }).join('')}</div></section>
       ${M ? `<section class="band"><h2>${M.title}</h2><div class="grid">${M.list.map(q => `<div><h3>${q.name}, ${fr(q.total.kcal, 0)} kcal</h3><ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}${u ? `<br><small>${u}</small>` : ''}</span><b>${f.g} g</b><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul><div class="row">${M.day === x.T ? `<button class="txt" data-ate="${q.i}">J’ai mangé ça</button>` : ''}<button class="txt" data-shift="${q.i}">Changer</button></div></div>`).join('')}</div>
       <p class="mute">× retire un aliment de tes menus pour de bon. Poids cuits quand c’est indiqué, valeurs moyennes.</p>${x.p.no?.length ? `<div class="row" style="margin:0 0 12px">${x.p.no.map(n => `<button data-back="${esc(n)}">Remettre : ${esc(n)}</button>`).join('')}</div>` : ''}${fold('shop', 'Liste de courses pour 7 jours', shopHtml(x))}</section>` : ''}`;
@@ -299,7 +300,7 @@ const alive = s => s.busy || Date.now() - (s.done || s.t) < (s.ids ? 18e5 : 864e
 const shotOf = id => shots.find(s => s.id === id), still = ids => (ids || []).filter(id => meals()[id]).map(id => ({ id, ...meals()[id] })), kept = s => still(s.ids); // still : ceux qui n'ont pas été effacés depuis
 const keepShots = () => { try { if (shots.length) localStorage.setItem(LS + 'shots', JSON.stringify(shots)); else ls.del('shots'); } catch {} };
 if (!shots.every(alive)) { shots = shots.filter(alive); keepShots(); } // les images périmées sont effacées à l'ouverture
-const photoBar = (more = '') => sample !== null && canImg ? `<div class="row cam"><button class="go" data-a="cam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8z"/><circle cx="12" cy="13.7" r="3.6"/></svg>Photographier mon assiette</button><button data-a="pics">Photo ou capture</button>${more}</div>` : '';
+const photoBar = (more = '') => sample !== null && canImg ? `<div class="row cam"><button class="go" data-a="cam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8z"/><circle cx="12" cy="13.7" r="3.6"/></svg>Photographier mon assiette</button><button data-a="pics">Photo ou capture</button>${more}</div><p class="mute" style="margin-top:8px">Vue de dessus, assiette entière : les portions sont plus justes.</p>` : '';
 function card(s) {
   const l = kept(s), t = C.total(l), when = MEAL[s.m] + (s.d === today() ? '' : ', ' + nice(s.d)), said = s.src || !s.desc ? '' : `<p class="mute">« ${esc(s.desc)} »</p>`;
   const box = body => `<div class="shot" id="shot-${s.id}">${body}</div>`, top = (h, body) => `<div class="top">${s.src ? `<img src="${esc(s.src)}" alt="Ton image">` : ''}<div><h3>${h}</h3>${body}</div></div>`;
@@ -362,7 +363,7 @@ const changed = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.
 const typed = sel => Object.fromEntries([...main.querySelectorAll(sel)].filter(e => e.id && e.type !== 'file' && e.id !== 'zip-pw' && !e.dataset.d && changed(e)).map(e => [e.id, e.type === 'checkbox' ? e.checked : e.value]));
 const refill = f => { for (const id in f) { const e = $(id); if (e) { e[e.type === 'checkbox' ? 'checked' : 'value'] = f[id]; e.dataset.was = f[id]; } } };
 function render(top) {
-  const x = X = ctx(), t = tab(), y = scrollY, a = document.activeElement?.id, kept = top ? {} : typed('form input,form textarea,form select'); shown = x.T;
+  const x = X = ctx(), t = tab(), y = scrollY, a = document.activeElement?.id, kept = top ? {} : typed('form input,form textarea,form select'); if (shown !== x.T) foodDay = null; shown = x.T; // un jour passé choisi hier ne sert plus le lendemain
   $('nav').innerHTML = TABS.map(([id, n, p]) => `<a href="#${id}"${id === t ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>${n}</a>`).join('');
   main.innerHTML = V[loading && !x.p ? 'jour' : t](x); refill(kept); draw(); tick(); sumFood();
   scrollTo(0, top ? 0 : y); if (!top && a) $(a)?.focus({ preventScroll: true });
@@ -373,12 +374,11 @@ let waiting = false; const soft = () => { if (typing()) waiting = true; else { w
 setInterval(() => (waiting || shown !== today()) && soft(), 3000); // aussi au changement de jour
 function draw() {
   const el = $('chart'); if (!el) return;
-  const W = el.clientWidth, H = 220, T = today(), a = C.series(days(), metric, C.addDays(T, -90), T);
+  const W = el.clientWidth, H = 220, T = today(), out = ['w', 'bf', 'mm'].includes(metric) ? C.odd(days(), C.addDays(T, -100), T) : new Set(), a = C.series(days(), metric, C.addDays(T, -90), T).filter(p => !out.has(p.d)); // une pesée ignorée écraserait l'échelle
   if (a.length < 2) { el.innerHTML = '<text x="0" y="40">Pas assez de mesures sur 90 jours.</text>'; return; }
   const x0 = C.dayNum(a[0].d), x1 = C.dayNum(T), vs = a.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * .1 || 1;
   const X = d => 48 + (C.dayNum(d) - x0) / (x1 - x0 || 1) * (W - 60), Y = v => 14 + (hi + pad - v) / (hi - lo + 2 * pad) * (H - 46);
-  const out = ['w', 'bf', 'mm'].includes(metric) ? C.odd(days(), C.addDays(T, -100), T) : new Set(), kept = a.filter(p => !out.has(p.d));
-  const avg = kept.map(p => ({ d: p.d, v: C.mean(kept.filter(q => q.d <= p.d && q.d > C.addDays(p.d, -7)).map(q => q.v)) }));
+  const avg = a.map(p => ({ d: p.d, v: C.mean(a.filter(q => q.d <= p.d && q.d > C.addDays(p.d, -7)).map(q => q.v)) }));
   el.innerHTML = [...new Set([hi, (hi + lo) / 2, lo])].map(v => `<line x1="48" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="0" y="${Y(v) + 4}">${fr(v, hi > 99 ? 0 : 1)}</text>`).join('') + a.map(p => `<circle cx="${X(p.d)}" cy="${Y(p.v)}" r="2.5" fill="var(--mute)" opacity=".6"/>`).join('') +
     `<polyline points="${avg.map(p => X(p.d) + ',' + Y(p.v)).join(' ')}" fill="none" stroke="var(--redink)" stroke-width="3" stroke-linejoin="round"/><text x="48" y="${H - 4}">${nice(a[0].d)}</text><text x="${W}" y="${H - 4}" text-anchor="end">ligne : moyenne 7 jours</text>`;
 }
@@ -412,7 +412,7 @@ const AIERR = {
   not_granted: 'Claude n’est pas autorisé sur cette page. Recharge-la pour pouvoir l’autoriser.',
   rate_limited: 'Limite d’utilisation de Claude atteinte : réessaie plus tard.', session_expired: 'Reconnecte-toi à Claude, puis réessaie.',
   images_unavailable: 'Les images ne passent pas ici : décris le repas avec des mots.', image_rejected: 'Image illisible : essaie avec une autre.',
-  invalid_json: 'Claude n’a pas su estimer ce repas : réessaie, ou aide-le avec des mots.', refused: 'Claude n’a pas pu répondre à cette demande.', empty_completion: 'Claude n’a pas pu répondre à cette demande.'
+  invalid_json: 'Claude n’a pas su estimer ce repas : réessaie, ou aide-le avec des mots.', refused: 'Claude n’a pas répondu à cette demande : réessaie.', empty_completion: 'Claude n’a pas répondu à cette demande : réessaie.'
 };
 function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = false; return AIERR[e?.code] || (sample ? 'Claude ne répond pas pour le moment : vérifie ta connexion, puis réessaie.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
 const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('Copie refusée par le navigateur'); } };
@@ -454,13 +454,13 @@ const ACT = {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
     const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, exercices: l.ex })) };
     busy = true; coach = ''; render();
-    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
+    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
     busy = false; soft();
   }
 };
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+  const b = e.target.closest('button'); if (e.target.closest('#toast') && !b) $('toast').className = ''; if (!b) return; const D = b.dataset; // un toucher ferme le message
   if (D.a) return void ACT[D.a](); if (D.go) return void (location.hash = D.go);
   if (D.swap) { swapping = swapping === D.swap ? null : D.swap; render(); $('alt-' + swapping)?.focus(); }
   if (D.redo) { redo.add(D.redo); render(); }
@@ -544,11 +544,11 @@ document.addEventListener('submit', async e => {
     else { const o = Imports.parseQuick(s, today(), C.iso(new Date())); ok = Object.keys(o).length; addDays(o, true); }
     if (!ok) return toast('Texte non reconnu : suis le format de l’exemple'); e.target.reset(); render(); toast(s[0] === '{' ? 'Sauvegarde restaurée' : 'Données importées');
   }
-  if (f === 'fai') { const desc = v('ai-t').trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); e.target.reset(); document.activeElement?.blur(); ask(addShot({ d: fday(), m: nowSlot(), desc })); }
+  if (f === 'fai') { const desc = v('ai-t').trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); e.target.reset(); document.activeElement?.blur(); ask(addShot({ ...placed(desc, fday(), nowSlot()), desc })); }
   const s = e.target.dataset.shot && shotOf(e.target.dataset.shot);
-  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Écris ce qui change'); s.fix = t; document.activeElement?.blur(); if (s.src && canImg || s.desc || t) ask(s); else toast('Écris ce que tu as mangé'); }
+  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Écris ce qui change'); if (!s.ids) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (s.src && canImg || s.desc || t) ask(s); else toast('Écris ce que tu as mangé'); }
 });
-addEventListener('hashchange', () => { swapping = null; food = null; render(true); }); addEventListener('resize', draw); addEventListener('online', flush);
+addEventListener('hashchange', () => { swapping = food = foodDay = null; render(true); }); addEventListener('resize', draw); addEventListener('online', flush);
 document.addEventListener('visibilitychange', () => { flush(); if (!document.hidden && shown !== today()) soft(); }); // écran verrouillé : la saisie part tout de suite ; page rouverte le lendemain : la date suit
 addEventListener('pagehide', flush);
 

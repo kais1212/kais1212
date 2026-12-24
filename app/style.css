@@ -4,7 +4,7 @@
 :root[data-theme=dark]{color-scheme:dark;--bg:#171314;--ink:#f6efee;--soft:#251e20;--line:#43383a;--mute:#b9abab;--red:#a81c29;--redink:#ff8a8f;--blue:#7fb0f5;--green:#6cc792;--track:rgba(246,239,238,.2)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding:64px 0 96px;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Saira,system-ui,sans-serif;overflow-x:hidden;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Saira,system-ui,sans-serif;overflow-wrap:break-word;overflow-x:hidden;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 h1,h2,h3,.num{font-family:"Saira Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:0;font-weight:700}
 h1{font-size:clamp(34px,7vw,50px)}h2{font-size:28px;margin-bottom:14px}h3{font-size:21px}
 p{margin:0 0 12px;max-width:68ch}small,.mute{color:var(--mute);font-size:14px}small{line-height:1.4}
@@ -32,7 +32,7 @@ ul.list{list-style:none;padding:0;margin:0}ul.list li{display:flex;gap:10px;alig
 nav{position:fixed;z-index:5;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1.5px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
 main a{color:var(--redink);font-weight:600;padding:12px 0}
 nav a{color:var(--mute);text-decoration:none;text-align:center;font-size:13px;font-weight:600;padding:8px 2px 10px;display:grid;justify-items:center;gap:2px}nav a[aria-current]{color:var(--redink)}nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#toast{position:fixed;z-index:6;left:16px;right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:460px;margin:auto;background:var(--ink);color:var(--bg);border-radius:8px;padding:12px 16px;display:none;justify-content:space-between;align-items:center;gap:12px}#toast.on{display:flex}#toast button{background:none;border:0;color:inherit;text-decoration:underline}
+#toast{position:fixed;z-index:6;left:16px;right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:460px;margin:auto;background:var(--ink);color:var(--bg);border-radius:8px;padding:12px 16px;display:none;justify-content:space-between;align-items:center;gap:12px;cursor:pointer}#toast.on{display:flex}#toast button{background:none;border:0;color:inherit;text-decoration:underline}
 #rest{position:sticky;top:0;z-index:4;background:var(--yellow);color:#1d1718;padding:6px max(5vw,16px);display:flex;justify-content:space-between;align-items:center;font-weight:600}#rest button{background:none;border:0;color:inherit}
 input.off{position:fixed;left:0;bottom:0;width:1px;height:1px;min-height:0;padding:0;border:0;opacity:0;pointer-events:none}
 .cam button{display:inline-flex;align-items:center;justify-content:center;gap:9px}.cam svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}

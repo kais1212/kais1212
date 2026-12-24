@@ -3,7 +3,7 @@ const Core = (() => {
   const FOODS = typeof module !== 'undefined' ? require('./foods.js') : Foods;
   const pad = n => String(n).padStart(2, '0');
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const dayOf = t => iso(new Date(t - 144e5)); // la journée finit à 4 h du matin : un repas ou une séance après minuit reste avec sa soirée
+  const dayOf = t => { const d = new Date(t); d.setHours(d.getHours() - 4); return iso(d); }; // la journée finit à 4 h du matin : un repas ou une séance après minuit reste avec sa soirée
   const dayNum = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
   const addDays = (s, n) => new Date((dayNum(s) + n) * 864e5).toISOString().slice(0, 10);
   const gap = (a, b) => dayNum(b) - dayNum(a);
@@ -175,16 +175,20 @@ const Core = (() => {
     const st = step(ex, kg, hist), down = v => Math.max(ex.kind === 'b' ? Math.min(20, kg) : 0, Math.floor(v / st + 1e-6) * st), fit = r => clamp(Math.round(r), ex.lo, ex.hi);
     const best = kg * (1 + (low + was) / 30); // charge maximale estimée, réserve comprise
     if (o.deload) return { kg: down(kg * .85), reps: ex.lo, why: kg ? 'Décharge : 15 % de moins, tu récupères' : 'Décharge : reste loin de l’échec, tu récupères' };
-    const away = o.today && last.d ? gap(last.d, o.today) : 0;
+    const seen = hist.find(s => s.sets?.length), away = o.today && seen.d ? gap(seen.d, o.today) : 0; // la séance de décharge compte aussi
     if (away >= 28) return { kg: down(kg * .9), reps: ex.lo, why: `${away} jours sans cet exercice : reprends ${kg ? '10 % plus léger' : 'en bas de la fourchette'}` };
+    const next = low + 1 + was - rir, up = 30 * (best / (kg + st) - 1) - rir; // répétitions attendues : à la même charge, puis au poids suivant
+    // De 10 à 12 kg, il y a 20 % d'écart : quelques répétitions de plus d'abord, sinon la séance suivante échoue. Trois séances de suite en haut : on monte quand même
+    const held = h.length > 2 && h.slice(0, 3).every(s => s.sets.every(q => q.kg === kg && q.reps >= ex.hi)), far = !body && st / kg > .08 && up < ex.lo && low < ex.hi + 5 && !held;
     // Toutes les séries en haut de la fourchette, avec une répétition de tolérance sur l'ensemble
     if (low >= ex.hi || top.length > 2 && low === ex.hi - 1 && top.filter(s => s.reps < ex.hi).length === 1) {
       if (o.light) return { kg, reps: ex.hi, why: 'Petite forme : garde la charge, tu monteras la prochaine fois' };
       if (top.length < 2) return { kg, reps: ex.hi, why: `Réussis ${ex.hi} rép. sur deux séries pour monter la charge` };
       if (!kg) return { kg: 0, reps: ex.hi, why: 'Haut de fourchette atteint : ajoute du lest ou ralentis la descente' };
-      return { kg: kg + st, reps: body ? ex.lo : fit(30 * (best / (kg + st) - 1) - rir), why: `Haut de fourchette atteint : +${fr(st)} kg` };
+      if (far) return { kg, reps: Math.max(ex.lo, next), why: `Même charge : +${fr(st)} kg serait trop d’un coup, gagne encore des répétitions` };
+      return { kg: kg + st, reps: body ? ex.lo : fit(up), why: `Haut de fourchette atteint : +${fr(st)} kg` };
     }
-    const next = low + 1 + was - rir, missed = s => Math.min(...s.sets.map(x => x.reps)) < ex.lo, twice = missed(last) && h[1] && missed(h[1]);
+    const missed = s => Math.min(...s.sets.map(x => x.reps)) < ex.lo, twice = missed(last) && h[1] && missed(h[1]);
     if (kg && (next < ex.lo || twice)) {
       const to = body ? Math.max(0, kg - st) : Math.min(down(best / (1 + (ex.lo + 1 + rir) / 30)), down(kg - st));
       return { kg: to, reps: Math.min(ex.hi, ex.lo + 1), why: twice ? 'Deux séances sous la fourchette : charge réduite' : was < rir ? `Charge réduite pour garder ${rir} rép. en réserve` : 'Sous la fourchette la dernière fois : charge réduite' };
@@ -234,6 +238,13 @@ const Core = (() => {
   // nom, part de la journée, étiquette des aliments, décalage de rotation, jours avant de changer (cuisiner une fois pour deux jours)
   const MEALS = [['Petit-déjeuner', .25, 'd', 0, 3], ['Déjeuner', .32, 'r', 1, 2], ['Collation', .15, 'd', 2, 3], ['Dîner', .28, 'r', 4, 2]];
   const mealAt = h => h < 4 ? 3 : h < 10.5 ? 0 : h < 15 ? 1 : h < 18 ? 2 : 3; // avant 4 h, c'est encore le dîner de la veille (voir dayOf)
+  // Moment dit avec des mots : « à midi », « hier soir ». Rien, plusieurs repas dans la phrase, ou « les restes d'hier », « comme hier » : m reste vide et l'heure décide
+  const SAID = [/\b(ce|hier|le|au) matin\b/, /(^|\b(a|ce|hier|le|pour) )midi\b|\bdej(eune[rsz]?)?\b/, /\bgouter\b|\bcollation\b|\bapres[ -]midi\b/, /\b(ce|hier|le|au) soir\b|\bdine[rsz]?\b|\bsouper\b/];
+  function whenIn(text) {
+    const s = norm(text).replace(/\bp(e|')?tit[ -]?dej[a-z]*/g, 'ce matin'), l = [0, 1, 2, 3].filter(i => SAID[i].test(s)), h = !l.length && /\b(a|vers) (\d\d?) ?h(eures?)?\b/.exec(s.replace(/(\dh)\d\d\b/g, '$1'))?.[2]; // « vers 13h30 »
+    if (/\b(restes?|comme|pareil|memes?)\b|\bd'(avant[ -])?hier\b/.test(s)) return { m: null, back: 0 };
+    return { m: l.length === 1 ? l[0] : h > 3 && h < 24 ? mealAt(+h) : null, back: /\bavant[ -]hier\b/.test(s) ? 2 : /\bhier\b/.test(s) ? 1 : 0 };
+  }
   const most = f => /poudre/.test(f.n) ? 60 : f.role === 'P' ? (f.tag.includes('l') ? 300 : f.u ? 200 : 350) : f.role === 'C' ? (f.kcal > 200 ? 150 : 500) : f.kcal > 800 ? 25 : f.kcal > 400 ? 50 : 150;
   const least = f => f.role === 'P' ? (/poudre/.test(f.n) ? 10 : 40) : f.role === 'C' ? 20 : 5;
 
@@ -287,33 +298,33 @@ const Core = (() => {
   // Question posée à Claude. S'il reprend un nom de la liste, les calories viennent de la table de l'app : il n'estime alors que les grammes
   // photo : une image l'accompagne, assiette ou texte. desc : repas décrit avec des mots. before et fix : première estimation et correction. had : ce qui est déjà noté à ce repas. usual : aliments habituels. plate : diamètre des assiettes
   function plateAsk({ photo = false, desc = '', fix = '', before = [], had = [], usual = [], plate = null, meal = 'repas' } = {}) {
-    const said = JSON.stringify, grams = l => l.map(q => `${q.n} ${q.g} g`).join(' ; '), cm = plate || 26, cm2 = Math.round(cm * cm * .0785) * 10, { n, g, kcal, p, c, f } = portion(known('Riz cuit'), Math.round(cm2 * .037) * 10);
+    const said = JSON.stringify, grams = l => l.map(q => `${q.n} ${q.g} g`).join(' ; '), cm = plate || 26, cm2 = Math.round(cm * cm * .0785) * 10, part = Math.round(cm2 / 40) * 10, { n, g, kcal, p, c, f } = portion(known('Riz cuit'), part);
     return [
       `${photo ? `Voici l'image d'un repas (${meal.toLowerCase()}) : soit une photo de ce qu'une personne a mangé, soit du texte, en capture ou en photo (commande en ligne, ticket, carte, recette, étiquette).` : `Une personne décrit son repas (${meal.toLowerCase()}) : ${said(desc)}.`} Dis ce qu'elle a mangé et en quelle quantité, pour son suivi de calories.`,
       before.length ? `Tu as déjà estimé ce repas : ${grams(before)}. Elle corrige : ${said(fix)}. Sa correction fait foi : renvoie la liste complète, corrigée.` : fix && `Elle précise : ${said(fix)}.`,
       had.length && `Elle a déjà noté à ce repas : ${grams(had)}. Si ${photo ? 'l\'image montre' : 'elle décrit'} ce même repas, mets "deja":true et renvoie le repas entier, mis à jour avec ce que tu apprends : ce qui était noté et n'apparaît plus reste dans la liste. Si c'est autre chose qui s'ajoute (un dessert, une boisson, un autre plat), mets "deja":false et ne renvoie que ce qui s'ajoute.`,
       '\nMéthode :',
       `- Relève tout ce qui se mange ou se boit${photo ? ', même à moitié caché ou au bord de l\'image' : ''}. Laisse de côté l'eau, le café et le thé sans sucre.`,
-      photo ? `- Quantité sur une photo : ce qui est servi, cuit, sans os, noyau, coquille ni emballage. Trouve l'échelle dans l'image (${plate ? `ses assiettes plates font ${plate} cm` : 'une assiette plate fait environ 26 cm'}, une fourchette 20 cm, un verre, une main, une canette), puis la surface de chaque aliment vu de dessus (l'assiette entière fait ${cm2} cm²) et son épaisseur. Grammes par cm² pour une couche courante de 1,5 cm, relevés sur des assiettes pesées : viande ou poisson 1,6 ; pommes de terre, saucisse, fruits en morceaux 1,3 ; œufs, riz, pâtes, céréales, chou-fleur, courge 1,1 ; pizza, brocoli 0,9 ; haricots verts 0,8 ; feuilles de salade 0,25. Double pour une couche de 3 cm, au milieu d'un tas ou dans un bol. Vérifie le total : hors feuilles de salade, une assiette à moitié couverte pèse environ ${Math.round(cm2 * .07) * 10} g. Une grosse portion reste une grosse portion, ne la ramène pas à la moyenne.`
+      photo ? `- Quantité sur une photo : ce qui est servi, cuit, sans os, noyau, coquille ni emballage. Trouve l'échelle dans l'image (${plate ? `ses assiettes plates font ${plate} cm` : 'une assiette plate fait environ 26 cm'}, une fourchette 20 cm, un verre, une main, une canette), puis mesure chaque aliment. cm2 : la surface qu'il couvre vue de dessus, même si la photo est prise de biais, sans les vides (l'assiette entière fait ${cm2} cm²). d : ses grammes par cm², hauteur habituelle comprise, relevés sur des assiettes pesées : viande, poisson, tomates cerises 1,5 ; œufs 1,4 ; saucisse, fruits en morceaux 1,3 ; pommes de terre 1,1 ; riz, pâtes, semoule, autres légumes 1 ; pizza 0,8 ; feuilles de salade 0,3. Multiplie d par 1,5 dans un bol ou une assiette creuse, jamais parce qu'un tas paraît haut. g = cm2 × d, sans le ramener vers une portion habituelle : on voit facilement trop gros, et une grosse assiette reste une grosse assiette. Seuls un fruit entier, une tranche, un verre, un pot, l'huile et les sauces s'estiment directement en grammes, sans cm2 ni d.`
         : '- Quantité : ce qui est servi, cuit, sans os, noyau ni emballage. Si elle n\'est pas dite, prends une portion servie à table à un adulte sportif.',
       photo && '- Quantité dans un texte : une commande donne les ingrédients, rarement les poids. Prends la portion que sert ce genre d\'endroit, d\'après le nom du plat, sa taille, le nombre d\'articles (« 2x ») et de garnitures. Repères, sauce comprise : salade ou bol composé 350 à 500 g en tout, sandwich ou burger 250 à 400 g, assiette garnie 450 à 600 g. Dans un bol : viande ou poisson 100 à 120 g cuits, base de céréales 100 à 150 g, chaque garniture 20 à 50 g, sauce 30 à 50 g. Vérifie que la somme tient dans ces repères.',
       photo && '- Texte : une ligne par ingrédient écrit. Un nom abrégé, mal orthographié ou dans une autre langue se devine avec le reste. Laisse de côté les prix, les frais, les couverts et les articles annulés. Ne recopie ni nom de personne ni adresse.',
-      '- Compte sur une ligne à part l\'huile, le beurre ou la sauce que l\'aspect ou la cuisson laissent supposer (une salade assaisonnée porte 5 à 10 g d\'huile), sauf pour un plat complet de la liste (pizza, burger, lasagnes) qui les contient déjà.',
+      '- Compte sur une ligne à part l\'huile, le beurre ou la sauce qui se voit. Cuisson ou assaisonnement sans gras visible : 5 g d\'huile en tout. Si ça brille franchement ou si c\'est frit : 10 à 15 g. Rien pour des fruits, un laitage, un aliment cru sans sauce, ni pour un plat complet de la liste (pizza, burger, lasagnes), qui les contient déjà.',
       '- Plat mélangé (couscous, gratin, sandwich) : détaille ses composants si tu peux les estimer, sinon une seule ligne.',
       photo && '- Plat ou commande pour plusieurs personnes : compte une seule part et dis-le dans la note.',
       photo && '- Calories ou macros écrites (étiquette, fiche du plat) : elles font foi. Une seule ligne, au nom du produit, avec ces valeurs ramenées à ce qui a été mangé.',
-      `- Noms : si l'aliment est dans cette liste, recopie son nom exact ; sinon donne un nom français court. Liste : ${FOODS.map(f => f.n).join(' ; ')}.`,
+      `- Noms : si l'aliment est dans cette liste, recopie son nom exact ; sinon donne un nom français court (« avec peau » ou pané : seulement si ça se voit). Liste : ${FOODS.map(f => f.n).join(' ; ')}.`,
       usual.length && `- Ce qu'elle note d'habitude, avec ses quantités : ${grams(usual)}. Sers-t'en seulement pour trancher un doute.`,
       '\nRéponds uniquement par un objet JSON de cette forme :',
-      `{${photo ? `"vu":"Assiette de ${cm} cm. Riz : un quart, ${Math.round(cm2 / 40) * 10} cm², couche de 2 cm, ${g} g.",` : ''}${had.length ? '"deja":false,' : ''}"items":[${said({ n, g, kcal, p, c, f })}],"note":"J\'ai compté une cuillère d\'huile, qui ne se voit pas."}`,
-      photo && 'vu : écris-le en premier, pour raisonner. En style télégraphique. Photo : l\'échelle trouvée, puis pour chaque aliment la surface, l\'épaisseur et le poids, puis le total. Texte : ce que tu lis, le poids total du plat, puis sa répartition.',
+      `{${had.length ? '"deja":false,' : ''}"items":[${said({ n, ...(photo ? { cm2: part, d: 1 } : {}), g, kcal, p, c, f })}],"note":"J\'ai compté 5 g d\'huile, qui ne se voit pas."}`,
+      photo && 'cm2 et d : seulement pour une photo de nourriture, pas pour du texte.',
       'g : grammes mangés. kcal, p (protéines), c (glucides), f (lipides) : totaux pour ces grammes, pas pour 100 g.',
       `note : une phrase courte, en tutoyant la personne, sur ce que tu as supposé ou ce qui reste incertain (${photo ? 'huile, viande ou fromage cachés dessous' : 'huile, sauce, taille'}).`,
       `Si ${photo ? 'l\'image ne dit pas ce qu\'elle a mangé (rien à manger, illisible, carte sans plat choisi)' : 'ce n\'est pas un repas'} : {"items":[],"note":"${photo ? 'ce que tu vois et ce qui te manque' : 'ce qui manque'}, en une phrase"}.`
     ].filter(Boolean).join('\n');
   }
   function plateRead(r) { // réponse de Claude : rien n'est cru sur parole
-    const clean = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n), items = [];
+    const clean = (s, n) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, n), items = [];
     for (const q of (Array.isArray(r) ? r : Array.isArray(r?.items) ? r.items : []).slice(0, 20)) {
       const n = clean(q?.n, 60), g = Math.round(num(q?.g) ?? 0), v = k => Math.max(0, num(q?.[k]) ?? 0); if (!n || !(g > 0 && g <= 3000)) continue;
       if (known(n)) { items.push(portion(known(n), g)); continue; }
@@ -321,13 +332,13 @@ const Core = (() => {
       const kcal = Math.round(Math.min(g * 9, sum > v('kcal') * 1.5 ? sum : v('kcal'))); // calories absentes, ou données pour 100 g : refaites avec les macros
       if (kcal > 0) items.push({ n: n[0].toUpperCase() + n.slice(1), g, kcal, p, c, f });
     }
-    return { items, note: clean(r?.note, 240), same: r?.deja === true }; // same : ce repas était déjà noté, la liste le remplace
+    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true' }; // same : ce repas était déjà noté, la liste le remplace
   }
   // Heure de prise de vue, écrite en clair au début du fichier (EXIF). Une photo de plus de trois jours, ou sans date, compte pour maintenant
   function takenAt(head, now) {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - 3 * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, menu, shopping, plateAsk, plateRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, warmup, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
