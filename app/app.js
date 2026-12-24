@@ -87,7 +87,7 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
 
 /* ---------- État d'écran ---------- */
 const TABS = [['jour', 'Jour', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'], ['seance', 'Séance', 'M2 12h20M6 7v10M9 5v14M15 5v14M18 7v10'], ['repas', 'Repas', 'M7 3v7a2 2 0 004 0V3M9 12v9M17 3c-3 2-3 8 0 9v9'], ['corps', 'Corps', 'M3 18l6-7 4 4 8-10M3 21h18'], ['reglages', 'Données', 'M12 3v12M7 10l5 5 5-5M4 20h16']];
-let X = null, foodDay = null, food = null, found = [], ai = null, coach = '', busy = false, sample = null, canImg = false, metric = 'w', restT = null, undo = null, swapping = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
+let X = null, foodDay = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = true, solo = !window.claude?.use, metric = 'w', restT = null, undo = null, swapping = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
 const opened = new Set(), redo = new Set();
 const tab = () => TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'jour';
 function toast(msg, back) { const el = $('toast'); el.innerHTML = `<span>${esc(msg)}</span>${back ? '<button data-a="undo">Annuler</button>' : ''}`; undo = back || null; el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', back ? 8000 : 5000); }
@@ -124,20 +124,24 @@ function barbell(kg, real) {
 const macros = (e, t) => [['Protéines', 'p'], ['Glucides', 'c'], ['Lipides', 'f']].map(([n, k]) => `<div class="macro"><span>${n}</span><b>${fr(e[k], 0)} / ${t[k]} g</b><div class="bar"><i style="width:${C.clamp(e[k] / t[k] * 100, 0, 100)}%"></i></div></div>`).join('');
 const opt = (o, v) => Object.entries(o).map(([k, n]) => `<option value="${esc(k)}"${k == v ? ' selected' : ''}>${esc(n)}</option>`).join('');
 const fold = (id, title, body) => `<details id="${id}"${opened.has(id) ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
+// L'app est faite pour une seule personne : 3 ans de pratique, 4 séances par semaine en moyenne. Santé donne le reste, sans questionnaire
+const BASE = { years: 3, freq: 4, goal: 'auto', equip: 'salle' };
+function autoProfile() {
+  const m = ui('me'); if (profile() || !m?.sex || !m.age || !m.height || !C.stats(days(), today()).w) return false;
+  const o = store.profile ??= {}; o.me = { ...BASE, sex: m.sex, age: m.age, height: m.height, start: today(), t: (o.wipe?.t || 0) + 1 }; // date la plus ancienne possible : un profil réglé sur un autre appareil l'emporte
+  dirty.add('profile'); persist('profile'); flush(); return true;
+}
 function profileForm(p, st) {
-  const q = p || ui('me') || {}; // rempli d'après l'export Santé quand il a déjà été importé
-  return `<form id="fprofile"><div class="fields">
-    <label>Sexe (pour le calcul)<select id="p-sex" required>${opt({ '': 'Choisir', m: 'Homme', f: 'Femme' }, q.sex || '')}</select></label>
-    <label>Âge<input id="p-age" type="number" inputmode="numeric" min="14" max="90" required value="${q.age || ''}"></label>
-    <label>Taille (cm)<input id="p-height" type="number" inputmode="numeric" min="130" max="220" required value="${q.height || ''}"></label>
-    ${p ? '' : `<label>Poids (kg)<input id="p-w" inputmode="decimal" required value="${st.w ? fr(st.w) : ''}"></label><label>Masse grasse (%)<input id="p-bf" inputmode="decimal" placeholder="selon Zepp Life" value="${st.bf ? fr(st.bf) : ''}"></label>`}
-    <label>Années de musculation<input id="p-years" inputmode="decimal" required value="${fr(q.years ?? 3)}"></label>
-    <label>Séances par semaine<select id="p-freq">${opt({ 3: '3', 4: '4', 5: '5' }, q.freq || 4)}</select></label>
-    <label>Objectif<select id="p-goal">${opt(GOAL, q.goal || 'auto')}</select></label>
-    <label>Matériel<select id="p-equip">${opt({ salle: 'Salle de sport', halteres: 'Haltères à la maison', corps: 'Poids du corps' }, q.equip || 'salle')}</select></label>
-    <label>Aliments à exclure<input id="p-exclude" placeholder="poisson, œufs" value="${esc(q.exclude)}"></label></div>
-    <div class="row">${[['veg', 'Végétarien'], ['nolac', 'Sans laitages'], ['nogluten', 'Sans gluten'], ['whey', 'J’utilise de la protéine en poudre']].map(([k, n]) => `<label class="ck"><input type="checkbox" id="p-${k}"${q[k] ? ' checked' : ''}>${n}</label>`).join('')}</div>
-    <p class="mute" style="margin-top:8px">Prends ta moyenne : le programme suit tes séances faites, une semaine à 3 et la suivante à 5 ne le dérèglent pas. Les menus ne proposent ni porc ni alcool.</p>
+  const q = p || ui('me') || {}, age = `<label>Âge<input id="p-age" type="number" inputmode="numeric" min="14" max="90" required value="${q.age || ''}"></label><label>Taille (cm)<input id="p-height" type="number" inputmode="numeric" min="130" max="220" required value="${q.height || ''}"></label>`;
+  return `<form id="fprofile"><div class="fields">${p ? `
+    <label>Séances par semaine<select id="p-freq">${opt({ 3: '3', 4: '4', 5: '5' }, q.freq)}</select></label>
+    <label>Objectif<select id="p-goal">${opt(GOAL, q.goal)}</select></label>
+    <label>Où tu t’entraînes<select id="p-equip">${opt({ salle: 'Salle de sport', halteres: 'Maison, avec haltères', corps: 'Maison, sans matériel' }, q.equip)}</select></label>
+    <label>Années de musculation<input id="p-years" inputmode="decimal" required value="${fr(q.years ?? 3)}"></label>${age}
+    <label>Ton assiette (cm)<input id="p-plate" type="number" inputmode="numeric" min="15" max="40" placeholder="26" value="${q.plate || ''}"></label>` : `
+    <label>Sexe (pour le calcul)<select id="p-sex" required>${opt({ '': 'Choisir', m: 'Homme', f: 'Femme' }, q.sex || '')}</select></label>${age}
+    <label>Poids (kg)<input id="p-w" inputmode="decimal" required value="${st.w ? fr(st.w) : ''}"></label><label>Masse grasse (%)<input id="p-bf" inputmode="decimal" placeholder="selon Zepp Life" value="${st.bf ? fr(st.bf) : ''}"></label>`}</div>
+    ${p ? '<p class="mute">Prends ta moyenne de séances : une semaine à 3 et la suivante à 5 ne dérèglent pas le programme. Mesure une fois le diamètre de ton assiette : les portions des photos seront plus justes.</p>' : ''}
     <button class="go">${p ? 'Enregistrer' : 'Créer mon programme'}</button></form>`;
 }
 function tips(x) {
@@ -148,7 +152,7 @@ function tips(x) {
   if (did(1) && did(2) && did(3)) o.push('Trois jours d’affilée : prends un jour de repos avant la prochaine séance.');
   if (L[0] && x.prog.away >= 14) o.push(`${x.prog.away} jours sans séance : le cycle repart en semaine 1, plus léger.`);
   const month = L.filter(l => l.d > C.addDays(T, -28)).length / 4, to = C.clamp(Math.round(month), 3, 5);
-  if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) o.push(`Tu fais ${fr(month)} séances par semaine en ce moment. Passe à ${to} dans ton profil : ${to < x.p.freq ? 'chaque muscle reviendra plus souvent' : 'le travail sera mieux réparti'}.`);
+  if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) o.push(`Tu fais ${fr(month)} séances par semaine en ce moment. Passe à ${to} dans « Données » : ${to < x.p.freq ? 'chaque muscle reviendra plus souvent' : 'le travail sera mieux réparti'}.`);
   if (t && r != null && !t.measured) {
     if (t.goal === 'seche' && r < -1) o.push(`Tu perds ${fr(-r)} % de ton poids par semaine : trop vite, tu risques du muscle. Ajoute 150 à 200 kcal par jour.`);
     if (t.goal === 'seche' && r > -.2) o.push('Ton poids ne baisse presque pas. Note tous tes repas pendant deux semaines : l’app recalculera ta cible sur ta vraie dépense.');
@@ -166,7 +170,7 @@ const V = {
   jour(x) {
     if (!x.p && loading) return `<section class="hero"><h1>Chargement de tes données…</h1><p>Récupération depuis ton compte Claude.</p>${barbell(60)}</section>`;
     if (!x.p) return `<section class="hero"><h1>Ton programme part de tes données</h1><p>Poids, masse grasse, sommeil, pas et repas décident de tes séances et de tes calories.</p>${barbell(100)}</section>
-      ${late ? '<section class="band"><h2>Connexion lente</h2><p>Si tu as déjà un profil, il va apparaître ici tout seul : n’en crée pas un second.</p></section>' : ''}<section class="band"><div class="row between"><h2>Ton profil</h2><button data-go="reglages">Importer d’abord Santé ou Zepp Life</button></div><div style="margin-top:18px">${profileForm(null, x.st)}</div></section>`;
+      ${late ? '<section class="band"><h2>Connexion lente</h2><p>Ton programme va apparaître ici tout seul dès que la connexion revient.</p></section>' : `<section class="band"><h2>Importe Santé, le reste se fait tout seul</h2><p>Ton programme se crée avec ton export. Sinon, remplis ces cases.</p><button class="go" data-go="reglages">Importer Santé ou Zepp Life</button><div style="margin-top:24px">${profileForm(null, x.st)}</div></section>`}`;
     const e = x.s.ex.find(q => q.kind === 'b') || x.s.ex[0], n = plan(x, e), done = !x.draft && x.L.find(l => l.d === x.T), left = x.t ? x.t.kcal - x.eaten.kcal : 0;
     const week = new Set([...x.L.map(l => l.d), ...Object.keys(x.dd).filter(d => x.dd[d].lift >= 20)].filter(d => d > C.addDays(x.T, -7) && d <= x.T)).size, todo = tips(x);
     const top = done && Math.max(0, ...done.ex.filter(q => C.KIND[q.n] === 'b').flatMap(q => q.sets.map(v => v.kg)));
@@ -174,7 +178,8 @@ const V = {
       : `<div class="row between"><h1>${esc(x.s.name)}</h1><button class="go" data-go="seance">${x.draft ? 'Reprendre' : 'Commencer'}</button></div>
       <p>Semaine ${x.prog.week + 1} sur 5 (${x.prog.phase.toLowerCase()}), séance ${x.prog.done + 1} sur ${x.p.freq}. Environ ${x.s.min} min. ${plural(week, 'séance')} ces 7 derniers jours.</p>
       ${e.kind === 'b' ? barbell(n.kg || 20, true) : ''}<p>${esc(e.name)} : ${n.kg ? `<b>${fr(n.kg, 2)} kg</b>, ${e.sets} × ${n.reps}` : e.kind === 'c' ? `${e.sets} × ${n.reps}` : 'à toi de choisir la première charge'}</p>`}</section>
-      ${x.t ? `<section class="band"><div class="grid"><div><h2>${left >= 0 ? `Il te reste ${fr(left, 0)} kcal` : `${fr(-left, 0)} kcal au-dessus de la cible`}</h2><p>Cible ${fr(x.t.kcal, 0)} kcal, objectif ${GOAL[x.t.goal].toLowerCase()}${x.t.until ? ` jusqu’à ${x.t.until} % de masse grasse` : ''}.</p><p class="mute">${x.t.measured ? `Dépense mesurée d’après tes repas et ton poids : ${fr(x.t.tdee, 0)} kcal par jour.` : `Dépense estimée : ${fr(x.t.tdee, 0)} kcal par jour. L’app la mesurera avec 12 jours de repas notés en entier (${x.t.full} pour l’instant) et 6 pesées sur deux semaines.`}</p><button data-go="repas">Noter un repas</button></div><div>${macros(x.eaten, x.t)}</div></div></section>` : `<section class="band"><h2>Il manque ton poids</h2><p>Sans pesée, pas de calcul de calories.</p><button class="go" data-go="corps">Ajouter une pesée</button></section>`}
+      ${x.t ? `<section class="band"><div class="grid"><div><h2>${left >= 0 ? `Il te reste ${fr(left, 0)} kcal` : `${fr(-left, 0)} kcal au-dessus de la cible`}</h2><p>Cible ${fr(x.t.kcal, 0)} kcal, objectif ${GOAL[x.t.goal].toLowerCase()}${x.t.until ? ` jusqu’à ${x.t.until} % de masse grasse` : ''}.</p>
+      ${photoBar('<button class="txt" data-go="repas">Noter sans photo</button>') || '<button class="go" data-go="repas">Noter un repas</button>'}<div id="shots">${cards()}</div></div><div>${macros(x.eaten, x.t)}<p class="mute" style="margin-top:16px">${x.t.measured ? `Dépense mesurée d’après tes repas et ton poids : ${fr(x.t.tdee, 0)} kcal par jour.` : `Dépense estimée : ${fr(x.t.tdee, 0)} kcal par jour. L’app la mesurera avec 12 jours de repas notés en entier (${x.t.full} pour l’instant) et 6 pesées sur deux semaines.`}</p></div></div></section>` : `<section class="band"><h2>Il manque ton poids</h2><p>Sans pesée, pas de calcul de calories.</p><button class="go" data-go="corps">Ajouter une pesée</button></section>`}
       <section class="band"><h2>Tes derniers relevés</h2><div class="figs">${[[fr(x.st.w), 'kg, moyenne 7 jours'], [x.st.bf == null ? '–' : fr(x.st.bf) + ' %', 'masse grasse'], [x.st.rate == null ? '–' : signed(x.st.rate), 'kg par semaine'], [fr(x.st.steps, 0), 'pas par jour'], [x.st.sleep ? fr(x.st.sleep) + ' h' : '–', 'sommeil']].map(([a, b]) => `<div><span class="num">${a}</span><small>${b}</small></div>`).join('')}</div></section>
       ${todo.length || sample ? `<section class="band"><h2>À ajuster</h2>${todo.map(t => `<p>${esc(t)}</p>`).join('')}${sample ? `<button data-a="coach"${busy ? ' disabled' : ''}>${busy ? 'Claude réfléchit…' : 'Demander un bilan à Claude'}</button><p class="pre" id="coach">${esc(coach)}</p>` : ''}</section>` : ''}`;
   },
@@ -210,15 +215,14 @@ const V = {
   repas(x) {
     if (!x.p || !x.t) return V.jour(x);
     const d = foodDay || x.T, list = mealsOf(d), e = C.total(list), slots = MEAL.map((_, i) => list.filter(q => slotOf(q) === i)), before = mealsOf(C.addDays(d, -1));
-    const recent = latest().slice(0, 6), M = menuOf(x, d);
-    const line = q => `<li><span>${esc(q.n)}<br><small>${fr(q.kcal, 0)} kcal, P&nbsp;${fr(q.p, 0)}, G&nbsp;${fr(q.c, 0)}, L&nbsp;${fr(q.f, 0)}</small></span>${q.g ? `<input id="g-${esc(q.id)}" data-fg="${esc(q.id)}" inputmode="numeric" aria-label="Grammes, ${esc(q.n)}" value="${esc(q.g)}"><small>g</small>` : ''}<button class="txt" data-delf="${esc(q.id)}" aria-label="Supprimer ${esc(q.n)}">Supprimer</button></li>`;
+    const recent = latest().filter(q => q.kcal >= 80).slice(0, 6), M = menuOf(x, d);
     return `<section class="hero"><div class="row between"><h1>${fr(e.kcal, 0)} / ${fr(x.t.kcal, 0)} kcal</h1><label>Jour<input type="date" id="fday" value="${d}" max="${x.T}"></label></div><div style="margin-top:16px">${macros(e, x.t)}</div></section>
-      <section class="band"><div class="grid"><div><h2>Ajouter</h2>${food ? foodForm() : `<form id="ffind"><label>Aliment<input id="f-n" autocomplete="off" autocapitalize="none" enterkeyhint="search" placeholder="riz, œufs, skyr"></label></form><div class="sug" id="sug"></div>
+      <section class="band"><h2>Noter un repas</h2>${photoBar()}<div id="shots">${cards()}</div><div class="grid ways"><div>${food ? foodForm() : `<h3>${photoBar() ? 'Ou cherche' : 'Cherche'} un aliment</h3><form id="ffind"><label>Aliment<input id="f-n" autocomplete="off" autocapitalize="none" enterkeyhint="search" placeholder="riz, œufs, skyr"></label></form><div class="sug" id="sug"></div>
         ${recent.length ? `<p class="mute" style="margin:14px 0 8px">Récents, même quantité</p><div class="row">${recent.map(q => `<button data-again="${esc(q.n)}">${esc(q.n)}${q.g ? `, ${C.units(q.n, q.g) || q.g + ' g'}` : ''}</button>`).join('')}</div>` : ''}`}</div>
-      ${sample ? `<div><h2>Ou décris ton repas</h2><form id="fai"><label>Ce que tu as mangé<textarea id="ai-t" rows="2" placeholder="Une assiette de couscous au poulet, un yaourt"></textarea></label>${canImg ? '<label style="margin-top:10px">Photo du repas ou de l’étiquette (facultatif)<input type="file" id="ai-f" accept="image/*"></label>' : ''}<button style="margin-top:12px"${busy ? ' disabled' : ''}>${busy ? 'Claude réfléchit…' : 'Estimer avec Claude'}</button></form>${ai ? `<ul class="list" style="margin-top:12px">${ai.map((q, i) => `<li><span>${esc(q.n)}<br><small>${fr(q.kcal, 0)} kcal, ${fr(q.p, 0)} g prot.</small></span><input id="aig-${i}" data-aig="${i}" inputmode="numeric" aria-label="Grammes, ${esc(q.n)}" value="${q.g}"><button class="txt" data-aidel="${i}">Retirer</button></li>`).join('')}</ul><p class="mute">Estimation : corrige les grammes si besoin.</p><button class="go" data-a="aiadd">Ajouter au ${MEAL[nowSlot()].toLowerCase()}</button>` : ''}</div>` : ''}</div></section>
-      <section class="band"><h2>${d === x.T ? 'Mangé aujourd’hui' : 'Mangé ' + nice(d)}</h2><div class="grid">${MEAL.map((name, i) => { const y = before.filter(q => slotOf(q) === i); return `<div><div class="row between"><h3>${name}${slots[i].length ? `, ${fr(C.total(slots[i]).kcal, 0)} kcal` : ''}</h3>${!slots[i].length && y.length ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}</div>${slots[i].length ? `<ul class="list">${slots[i].map(line).join('')}</ul>` : '<p class="mute">Rien de noté.</p>'}</div>`; }).join('')}</div></section>
-      ${M ? `<section class="band"><h2>${M.title}</h2><div class="grid">${M.list.map(q => `<div><h3>${q.name}, ${fr(q.total.kcal, 0)} kcal</h3><ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}${u ? `<br><small>${u}</small>` : ''}</span><b>${f.g} g</b></li>`; }).join('')}</ul><div class="row">${M.day === x.T ? `<button class="txt" data-ate="${q.i}">J’ai mangé ça</button>` : ''}<button class="txt" data-shift="${q.i}">Changer</button></div></div>`).join('')}</div>
-      <p class="mute">Poids cuits quand c’est indiqué, valeurs nutritionnelles moyennes. En cas d’allergie, vérifie chaque produit.</p>${fold('shop', 'Liste de courses pour 7 jours', shopHtml(x))}</section>` : ''}`;
+      ${sample !== null ? `<div><h3>Ou écris ton repas</h3><form id="fai"><label>Ce que tu as mangé<textarea id="ai-t" rows="2" placeholder="Une assiette de couscous au poulet, un yaourt"></textarea></label><button style="margin-top:12px">Estimer avec Claude</button></form></div>` : ''}</div></section>
+      <section class="band"><h2>${d === x.T ? 'Mangé aujourd’hui' : 'Mangé ' + nice(d)}</h2><div class="grid">${MEAL.map((name, i) => { const y = before.filter(q => slotOf(q) === i); return `<div><div class="row between"><h3>${name}${slots[i].length ? `, ${fr(C.total(slots[i]).kcal, 0)} kcal` : ''}</h3>${!slots[i].length && y.length ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}</div>${slots[i].length ? `<ul class="list">${slots[i].map(q => foodLine(q)).join('')}</ul>` : '<p class="mute">Rien de noté.</p>'}</div>`; }).join('')}</div></section>
+      ${M ? `<section class="band"><h2>${M.title}</h2><div class="grid">${M.list.map(q => `<div><h3>${q.name}, ${fr(q.total.kcal, 0)} kcal</h3><ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}${u ? `<br><small>${u}</small>` : ''}</span><b>${f.g} g</b><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul><div class="row">${M.day === x.T ? `<button class="txt" data-ate="${q.i}">J’ai mangé ça</button>` : ''}<button class="txt" data-shift="${q.i}">Changer</button></div></div>`).join('')}</div>
+      <p class="mute">× retire un aliment de tes menus pour de bon. Poids cuits quand c’est indiqué, valeurs moyennes.</p>${x.p.no?.length ? `<div class="row" style="margin:0 0 12px">${x.p.no.map(n => `<button data-back="${esc(n)}">Remettre : ${esc(n)}</button>`).join('')}</div>` : ''}${fold('shop', 'Liste de courses pour 7 jours', shopHtml(x))}</section>` : ''}`;
   },
   corps(x) {
     const M = { w: 'Poids (kg)', bf: 'Masse grasse (%)', mm: 'Masse musculaire (kg)', steps: 'Pas', sleep: 'Sommeil (h)', rhr: 'Pouls au repos', lift: 'Musculation (min)', cardio: 'Cardio (min)' }, c = x.st.comp, best = {};
@@ -244,9 +248,9 @@ const V = {
       <section class="band"><h2>Mise à jour rapide</h2><p>Pour éviter de tout réexporter, crée une fois ce Raccourci sur ton iPhone :</p><ol><li>« Rechercher des échantillons de Santé » : Poids, trié par date de début, le plus récent d’abord, limité à 1. Ajoute la même action pour la masse grasse et les pas si tu veux.</li><li>« Texte » : écris « poids » suivi du résultat, une ligne par mesure.</li><li>« Copier dans le presse-papiers ».</li></ol>
       <form id="fquick"><label>Colle le résultat ici<textarea id="q-t" rows="4" placeholder="poids 81,2&#10;masse grasse 18,4&#10;pas 9000&#10;sommeil 7,2"></textarea></label><button class="go" style="margin-top:12px">Importer</button></form></section>
       <section class="band"><h2>Ce que chaque donnée change</h2><ul class="list">${[['Poids et repas', 'Ta dépense réelle, donc tes calories'], ['Masse grasse', x.p?.sex === 'f' ? 'Ton objectif automatique : sèche au-dessus de 28 % et jusqu’à 23 %, prise de masse sous 21 % et jusqu’à 25 %' : 'Ton objectif automatique : sèche au-dessus de 20 % et jusqu’à 15 %, prise de masse sous 13 % et jusqu’à 17 %'], ['Pas et cardio', 'Ta dépense estimée tant qu’elle n’est pas mesurée'], ['Sommeil et pouls au repos', 'Une séance allégée quand ils se dégradent'], ['Séries notées', 'La charge et les répétitions de la séance suivante']].map(([a, b]) => `<li><span>${a}<br><small>${b}</small></span></li>`).join('')}</ul></section>
-      ${x.p ? `<section class="band"><h2>Profil et objectif</h2>${profileForm(x.p, x.st)}</section>` : ''}
+      ${x.p ? `<section class="band"><h2>Tes réglages</h2>${profileForm(x.p, x.st)}</section>` : ''}
       <section class="band"><h2>Tes données</h2><div class="row"><button data-a="backup">Copier une sauvegarde</button>${x.p ? '<button data-a="cycle">Recommencer le cycle de 5 semaines</button>' : ''}<button data-a="wipe">${wiping ? 'Confirmer : tout effacer' : 'Tout effacer'}</button></div>
-      <p class="mute" style="margin-top:18px">Une sauvegarde se recolle dans « Mise à jour rapide ». Ces calculs sont des estimations pour adulte en bonne santé et ne remplacent pas un avis médical. Diabète, maladie cardiaque ou rénale, grossesse, blessure ou trouble alimentaire : vois un professionnel avant de suivre le régime.</p></section>`;
+      <p class="mute" style="margin-top:18px">Une sauvegarde se recolle dans « Mise à jour rapide ». Ces calculs sont des estimations et ne remplacent pas un avis médical. En cas de maladie, de blessure ou de trouble alimentaire, vois un professionnel avant de suivre le régime.</p></section>`;
   }
 };
 
@@ -270,19 +274,87 @@ function readFood() { // l'aliment et les grammes tels que saisis
 }
 const sumFood = () => { const e = $('f-sum'), q = readFood(); if (e) e.textContent = q ? `${q.g} g : ${q.kcal} kcal, ${fr(q.p)} g de protéines, ${fr(q.c)} g de glucides, ${fr(q.f)} g de lipides` : ''; };
 function addFood(items, d, m) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(items.length > 1 ? `${items.length} aliments ajoutés` : `${items[0].n} ajouté`, () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
-const fday = () => foodDay || today();
+const fday = () => foodDay || today(), relog = ({ id, ...q }) => put(mk('food-', q.d), id, q);
+function unlog(id) { const q = meals()[id]; if (q) put(mk('food-', q.d), id, { del: 1 }); return { id, ...q }; }
+const foodLine = (q, pre = '') => `<li><span>${esc(q.n)}<br><small>${q.g && C.units(q.n, q.g) ? C.units(q.n, q.g) + ', ' : ''}${fr(q.kcal, 0)}&nbsp;kcal, P&nbsp;${fr(q.p, 0)}, G&nbsp;${fr(q.c, 0)}, L&nbsp;${fr(q.f, 0)}</small></span>${q.g ? `<input id="${pre}g-${esc(q.id)}" data-fg="${esc(q.id)}" inputmode="numeric" aria-label="Grammes, ${esc(q.n)}" value="${esc(q.g)}"><small>g</small>` : ''}<button class="x" data-delf="${esc(q.id)}" aria-label="Supprimer : ${esc(q.n)}">×</button></li>`;
 const scaled = (q, g) => { const k = g / q.g; return { ...q, g: Math.round(g), kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; };
-const turns = () => ui('shift')?.a || [];
+const turns = () => ui('shift')?.a || [], likes = p => ({ no: p.no, whey: latest().some(q => /whey|poudre/i.test(q.n)) });
 function menuOf(x, d) { // rien de noté : la journée entière. Sinon ce qui reste, puis le menu du lendemain
   if (d !== x.T) return null;
   const list = mealsOf(d), last = Math.max(-1, ...list.map(slotOf)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(d), left = x.t.kcal - x.eaten.kcal;
-  if (!list.length) return { title: 'Menu proposé pour aujourd’hui', day: d, list: C.menu(x.t, x.p, n, turns()) };
-  if (open.length && left > 150) return { title: `Pour finir la journée : ${fr(left, 0)} kcal`, day: d, list: C.menu(x.t, x.p, n, turns(), x.eaten, open) };
-  return { title: 'Menu proposé pour demain', day: C.addDays(d, 1), list: C.menu(x.t, x.p, n + 1, turns()) };
+  if (!list.length) return { title: 'Menu proposé pour aujourd’hui', day: d, list: C.menu(x.t, likes(x.p), n, turns()) };
+  if (open.length && left > 150) return { title: `Pour finir la journée : ${fr(left, 0)} kcal`, day: d, list: C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) };
+  return { title: 'Menu proposé pour demain', day: C.addDays(d, 1), list: C.menu(x.t, likes(x.p), n + 1, turns()) };
 }
-const shopList = x => C.shopping(Array.from({ length: 7 }, (_, i) => C.menu(x.t, x.p, C.dayNum(x.T) + i, turns())));
+const shopList = x => C.shopping(Array.from({ length: 7 }, (_, i) => C.menu(x.t, likes(x.p), C.dayNum(x.T) + i, turns())));
 const weight = g => g >= 1000 ? fr(g / 1000, 2) + ' kg' : g + ' g';
 const shopHtml = x => `<p class="mute">Pour les menus proposés, à partir d’aujourd’hui. Poids crus à acheter.</p><ul class="list">${shopList(x).map(q => `<li><span>${esc(q.n)}</span><small>${q.u}</small><b>${weight(q.g)}</b></li>`).join('')}</ul><button data-a="shop">Copier la liste</button>`;
+
+/* ---------- Photo de l'assiette ou capture d'une commande : Claude reconnaît, l'app note tout de suite, tu corriges au besoin ---------- */
+// Une carte par envoi : { id, t : envoyée le, d et m : jour et repas, src : photo réduite, desc : repas écrit, photo : envoi d'une image, fix : correction, ids : aliments notés, same : ce repas était déjà noté, note, err, done, busy }
+// Gardées dans ce navigateur le temps de servir : une photo prise ici n'est pas dans la pellicule, et l'iPhone peut recharger la page entre-temps
+const AT = ['au petit-déjeuner', 'au déjeuner', 'à la collation', 'au dîner'], asks = new Map(), line = new Map(); // asks : appels en cours, pour pouvoir les arrêter. line : fin du dernier appel de chaque repas
+let shots = (ls.json('shots') || []).map(s => s.busy ? { ...s, busy: false, err: 'Analyse interrompue.' } : s);
+const alive = s => s.busy || Date.now() - (s.done || s.t) < (s.ids ? 18e5 : 864e5); // une demi-heure une fois notée, un jour si elle attend encore
+const shotOf = id => shots.find(s => s.id === id), still = ids => (ids || []).filter(id => meals()[id]).map(id => ({ id, ...meals()[id] })), kept = s => still(s.ids); // still : ceux qui n'ont pas été effacés depuis
+const keepShots = () => { try { if (shots.length) localStorage.setItem(LS + 'shots', JSON.stringify(shots)); else ls.del('shots'); } catch {} };
+if (!shots.every(alive)) { shots = shots.filter(alive); keepShots(); } // les images périmées sont effacées à l'ouverture
+const photoBar = (more = '') => sample !== null && canImg ? `<div class="row cam"><button class="go" data-a="cam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8z"/><circle cx="12" cy="13.7" r="3.6"/></svg>Photographier mon assiette</button><button data-a="pics">Photo ou capture</button>${more}</div>` : '';
+function card(s) {
+  const l = kept(s), t = C.total(l), when = MEAL[s.m] + (s.d === today() ? '' : ', ' + nice(s.d)), said = s.src || !s.desc ? '' : `<p class="mute">« ${esc(s.desc)} »</p>`;
+  const box = body => `<div class="shot" id="shot-${s.id}">${body}</div>`, top = (h, body) => `<div class="top">${s.src ? `<img src="${esc(s.src)}" alt="Ton image">` : ''}<div><h3>${h}</h3>${body}</div></div>`;
+  const say = (label, hint, go) => `<form data-shot="${s.id}"><label>${label}<input id="say-${s.id}" autocomplete="off" enterkeyhint="send" placeholder="${hint}" value="${esc(s.fix)}"></label><div class="row"><button${s.ids ? '' : ' class="go"'}>${go}</button>${s.ids ? '' : `<button type="button" class="txt" data-shut="${s.id}">Retirer</button>`}</div></form>`;
+  if (s.busy) return box(`${top(s.photo ? 'Claude regarde ton image…' : 'Claude calcule…', said + '<p class="mute">En général moins d’une minute. Tu peux te servir du reste de l’app en attendant.</p>')}<button class="txt" data-stop="${s.id}">Arrêter</button>`);
+  if (!s.ids) return box(`${top('Rien de noté', `${said}<p>${esc(s.err)}</p>`)}${say('Aide-le avec des mots, si tu veux', 'tajine de poulet, j’en ai mangé un tiers', 'Réessayer')}`);
+  return box(`${top(l.length ? `${when} : ${fr(t.kcal, 0)} kcal` : 'Rien de gardé', l.length ? `<p>${fr(t.p, 0)}&nbsp;g de protéines, ${fr(t.c, 0)}&nbsp;g de glucides, ${fr(t.f, 0)}&nbsp;g de lipides</p>` : '')}
+    ${s.err ? `<p><b>${esc(s.err)}</b></p>` : ''}${l.length ? `<p>${esc(l.map((q, i) => `${i ? q.n[0].toLowerCase() + q.n.slice(1) : q.n} ${q.g} g`).join(', '))}.</p><p class="mute">${s.same ? 'Ce repas était déjà noté : il est mis à jour, pas compté deux fois. ' : ''}${s.note ? esc(dot(s.note)) + ' ' : ''}C’est une estimation, corrige-la si tu en sais plus.</p>` : ''}
+    ${fold('fix-' + s.id, 'Corriger', `${say('Dis ce qui change', 'c’était du bœuf, j’ai laissé la moitié du riz', 'Recalculer')}${l.length ? `<ul class="list">${l.map(q => foodLine(q, 'c')).join('')}</ul>` : ''}<div class="fields" style="margin-top:16px"><label>Repas<select id="shm-${s.id}" data-shm="${s.id}">${opt(Object.fromEntries(MEAL.map((m, i) => [i, m])), s.m)}</select></label><label>Jour<input type="date" id="shd-${s.id}" data-shd="${s.id}" value="${s.d}" max="${today()}"></label></div>${l.length ? `<button class="txt" data-none="${s.id}">Tout retirer</button>` : ''}`)}
+    <button data-shut="${s.id}">C’est bon</button>`);
+}
+const cards = () => shots.filter(alive).map(card).join('');
+function paint(s, show) { // la carte d'un envoi change : la page suit, sans couper une saisie en cours
+  const a = document.activeElement, e = $('shot-' + s.id);
+  if (!a?.matches?.(FIELD)) render();
+  else { if (!e) $('shots')?.insertAdjacentHTML('afterbegin', card(s)); else if (!e.contains(a)) e.outerHTML = card(s); soft(); }
+  if (show) $('shots')?.scrollIntoView({ block: 'nearest' });
+}
+function addShot(o) { const s = { id: uid(), t: Date.now(), busy: true, fix: '', ...o }; shots = [s, ...shots.filter(q => q.busy || !q.ids && alive(q))]; keepShots(); paint(s, true); return s; }
+async function shrink(f) { // JPEG à la taille que Claude lit : 1 568 points de côté et 1,2 million en tout au plus. Une capture haute garde ainsi un texte net
+  const u = URL.createObjectURL(f), i = new Image(), c = document.createElement('canvas');
+  try { await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = u; }); const w = i.naturalWidth, h = i.naturalHeight, k = Math.min(1, 1568 / Math.max(w, h), Math.sqrt(12e5 / (w * h))), g = c.getContext('2d'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .85); }
+  finally { URL.revokeObjectURL(u); }
+}
+async function snap(f) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner
+  const now = Date.now(), past = tab() === 'repas' ? foodDay : null; let at = now; try { at = C.takenAt(new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()), now); } catch {}
+  const s = addShot({ photo: true, d: past || C.iso(new Date(at)), m: slotOf({ at }) });
+  try { s.src = await shrink(f); } catch { s.busy = false; s.err = AIERR.image_rejected; }
+  if (s.busy && shots.includes(s)) ask(s); else { keepShots(); paint(s); } // illisible, ou arrêtée entre-temps
+}
+async function ask(s) { // une demande à la fois par repas : la suivante sait ainsi ce qui vient d'être noté, et ne le compte pas deux fois
+  const ctl = new AbortController(), key = s.d + ' ' + s.m, prev = line.get(key); let end, r, had = []; line.set(key, new Promise(ok => end = ok)); ctl.signal.addEventListener('abort', () => end());
+  asks.get(s.id)?.abort(); asks.set(s.id, ctl); s.busy = true; s.err = ''; keepShots(); paint(s);
+  try {
+    await asking; if (!sample) throw { code: 'sampling_disabled' }; await prev; if (ctl.signal.aborted) throw { code: 'cancelled' };
+    const photo = !!s.src && canImg, l = kept(s); if (!l.length) had = mealsOf(s.d).filter(q => slotOf(q) === s.m);
+    const q = C.plateAsk({ photo, desc: s.desc || s.fix, fix: s.fix, before: l, had, meal: MEAL[s.m], plate: profile()?.plate, usual: latest().filter(q => q.g > 0 && ![...l, ...had].some(k => k.n === q.n)).slice(0, 25) });
+    r = C.plateRead(await sample.json(q, { signal: ctl.signal, ...(photo ? { images: [new Blob([Uint8Array.from(atob(s.src.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' })] } : {}) }));
+  } catch (e) { if (asks.get(s.id) === ctl) s.err = aiError(e); }
+  try {
+    if (asks.get(s.id) !== ctl) return; // arrêté, effacé ou relancé entre-temps
+    asks.delete(s.id); s.busy = false;
+    if (r?.items.length) book(s, r, had.map(q => q.id)); else if (r) s.err = r.note || 'Rien à manger sur cette image.';
+    keepShots(); paint(s);
+  } finally { end(); }
+}
+function book(s, r, had) { // note les aliments. Après une correction, ou si ce repas était déjà noté (had), ils remplacent ceux d'avant
+  const own = kept(s), note = s.note, old = r.same ? own.concat(still(had)) : own, same = old.length > own.length;
+  const ids = r.items.map(q => { const id = uid(); relog({ id, ...q, d: s.d, m: s.m, at: Date.now() }); return id; }); old.forEach(q => unlog(q.id));
+  Object.assign(s, { ids, same, note: r.note, fix: '', done: Date.now() }); if (same) shots = shots.filter(q => q === s || !q.ids || kept(q).length); opened.delete('fix-' + s.id); // une carte vidée s'en va
+  toast(`${same ? 'Repas déjà noté, mis à jour' : `Noté ${AT[s.m]}${s.d === today() ? '' : ', ' + nice(s.d)}`} : ${fr(C.total(r.items).kcal, 0)} kcal`, () => { ids.forEach(unlog); old.forEach(relog); if (own.length) Object.assign(s, { ids: own.map(q => q.id), note }); else shots = shots.filter(q => q !== s); keepShots(); });
+}
+function stop(s) { asks.get(s.id)?.abort(); asks.delete(s.id); s.busy = false; if (!s.ids) s.err = 'Analyse arrêtée.'; keepShots(); render(); }
+function shut(s) { shots = shots.filter(q => q !== s); keepShots(); render(); }
+function moveShot(s, d, m) { for (const q of kept(s)) { if (mk('', q.d) !== mk('', d)) unlog(q.id); relog({ ...q, d, m }); } Object.assign(s, { d, m }); keepShots(); }
 
 /* ---------- Affichage ---------- */
 const initial = e => e.tagName === 'SELECT' ? ([...e.options].find(o => o.defaultSelected) || e.options[0])?.value : e.defaultValue;
@@ -290,13 +362,13 @@ const changed = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.
 const typed = sel => Object.fromEntries([...main.querySelectorAll(sel)].filter(e => e.id && e.type !== 'file' && e.id !== 'zip-pw' && !e.dataset.d && changed(e)).map(e => [e.id, e.type === 'checkbox' ? e.checked : e.value]));
 const refill = f => { for (const id in f) { const e = $(id); if (e) { e[e.type === 'checkbox' ? 'checked' : 'value'] = f[id]; e.dataset.was = f[id]; } } };
 function render(top) {
-  const x = X = ctx(), t = tab(), y = scrollY, a = document.activeElement?.id, kept = top ? {} : typed('form input,form textarea,form select'), pic = !top && $('ai-f')?.files.length ? $('ai-f') : null; shown = x.T;
+  const x = X = ctx(), t = tab(), y = scrollY, a = document.activeElement?.id, kept = top ? {} : typed('form input,form textarea,form select'); shown = x.T;
   $('nav').innerHTML = TABS.map(([id, n, p]) => `<a href="#${id}"${id === t ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>${n}</a>`).join('');
-  main.innerHTML = V[loading && !x.p ? 'jour' : t](x); refill(kept); if (pic) $('ai-f')?.replaceWith(pic); draw(); tick(); sumFood();
+  main.innerHTML = V[loading && !x.p ? 'jour' : t](x); refill(kept); draw(); tick(); sumFood();
   scrollTo(0, top ? 0 : y); if (!top && a) $(a)?.focus({ preventScroll: true });
 }
 // Une mise à jour venue d'ailleurs attend la fin de la saisie
-const typing = () => document.activeElement?.matches?.('#main input:not([type=checkbox]),#main textarea,#main select') || [...main.querySelectorAll('form input,form textarea,form select')].some(changed);
+const FIELD = '#main input:not([type=checkbox]),#main textarea,#main select', typing = () => document.activeElement?.matches?.(FIELD) || [...main.querySelectorAll('form input,form textarea,form select')].some(changed);
 let waiting = false; const soft = () => { if (typing()) waiting = true; else { waiting = false; render(); } };
 setInterval(() => (waiting || shown !== today()) && soft(), 3000); // aussi au changement de jour
 function draw() {
@@ -328,23 +400,25 @@ async function importFile(f, password) { // pending : ce qu'il manque pour finir
 }
 function imported(r) {
   const n = Object.keys(r.days).length, c = k => Object.values(r.days).filter(d => d[k] != null).length;
-  if (!profile() && (r.me.age || r.me.height)) setUi('me', r.me);
+  if (!profile() && Object.values(r.me).some(Boolean)) setUi('me', { ...ui('me'), ...Object.fromEntries(Object.entries(r.me).filter(q => q[1])) });
   if (!n) throw Error('Aucune mesure des 24 derniers mois dans ce fichier.');
-  addDays(r.days);
-  say(`Importé : ${[[c('w'), 'pesée'], [c('bf'), 'mesure de masse grasse', 'mesures de masse grasse'], [c('mm'), 'mesure de muscle', 'mesures de muscle'], [c('steps'), 'jour de pas', 'jours de pas'], [c('sleep'), 'nuit'], [c('lift'), 'jour de musculation', 'jours de musculation']].filter(q => q[0]).map(([k, one, many]) => `${fr(k, 0)} ${k > 1 ? many || one + 's' : one}`).join(', ')}.${r.dropped ? ` ${plural(r.dropped, 'pesée')} d’une autre personne, laissée${r.dropped > 1 ? 's' : ''} de côté.` : ''}${profile() ? '' : ' Crée maintenant ton profil dans « Jour ».'}`);
-  toast('Import terminé');
+  addDays(r.days); const made = ready();
+  say(`Importé : ${[[c('w'), 'pesée'], [c('bf'), 'mesure de masse grasse', 'mesures de masse grasse'], [c('mm'), 'mesure de muscle', 'mesures de muscle'], [c('steps'), 'jour de pas', 'jours de pas'], [c('sleep'), 'nuit'], [c('lift'), 'jour de musculation', 'jours de musculation']].filter(q => q[0]).map(([k, one, many]) => `${fr(k, 0)} ${k > 1 ? many || one + 's' : one}`).join(', ')}.${r.dropped ? ` ${plural(r.dropped, 'pesée')} d’une autre personne, laissée${r.dropped > 1 ? 's' : ''} de côté.` : ''}${made ? ' Ton programme est prêt dans « Jour ».' : profile() || loading ? '' : ' Il manque ta taille, ton âge ou ton poids : complète dans « Jour ».'}`);
+  if (!made) toast('Import terminé');
 }
 
 /* ---------- Actions ---------- */
 const AIERR = {
   not_granted: 'Claude n’est pas autorisé sur cette page. Recharge-la pour pouvoir l’autoriser.',
   rate_limited: 'Limite d’utilisation de Claude atteinte : réessaie plus tard.', session_expired: 'Reconnecte-toi à Claude, puis réessaie.',
-  images_unavailable: 'Les photos ne passent pas ici : décris le repas avec des mots.', image_rejected: 'Photo illisible : essaie avec une autre.',
-  invalid_json: 'Claude n’a pas su estimer ce repas : précise les aliments et les quantités.', refused: 'Claude n’a pas pu répondre à cette demande.', empty_completion: 'Claude n’a pas pu répondre à cette demande.'
+  images_unavailable: 'Les images ne passent pas ici : décris le repas avec des mots.', image_rejected: 'Image illisible : essaie avec une autre.',
+  invalid_json: 'Claude n’a pas su estimer ce repas : réessaie, ou aide-le avec des mots.', refused: 'Claude n’a pas pu répondre à cette demande.', empty_completion: 'Claude n’a pas pu répondre à cette demande.'
 };
-function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = false; return AIERR[e?.code] || (sample ? 'Claude est indisponible pour le moment. Réessaie plus tard.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
+function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = false; return AIERR[e?.code] || (sample ? 'Claude ne répond pas pour le moment : vérifie ta connexion, puis réessaie.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
 const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('Copie refusée par le navigateur'); } };
+const pick = id => { const e = $(id); e.value = ''; e.click(); }; // ouvre l'appareil photo ou la photothèque
 const ACT = {
+  cam() { pick('cam'); }, pics() { pick('pics'); },
   undo() { undo?.(); $('toast').className = ''; render(); },
   norest() { restT = null; render(); }, more() { restT = Math.max(restT, Date.now()) + 30000; tick(); },
   nofood() { food = null; render(); $('f-n')?.focus(); },
@@ -354,7 +428,7 @@ const ACT = {
   shop() { copy(shopList(ctx()).map(q => `${q.n} : ${weight(q.g)}${q.u ? ` (${q.u})` : ''}`).join('\n'), 'Liste copiée'); },
   async wipe() {
     if (!wiping) { wiping = true; render(); toast('Appuie encore une fois pour effacer mesures, repas, séances et profil'); setTimeout(() => { if (wiping) { wiping = false; soft(); } }, 6000); return; }
-    wiping = false; const gone = Object.keys(store).filter(k => k !== 'profile'); coach = note = ''; ai = food = foodDay = restT = pending = null; redo.clear();
+    wiping = false; const gone = Object.keys(store).filter(k => k !== 'profile'); coach = note = ''; food = foodDay = restT = pending = null; redo.clear(); asks.forEach(c => c.abort()); asks.clear(); shots = []; keepShots();
     (store.profile ??= {}).wipe = { t: Date.now() }; purge(); dirty.add('profile'); persist('profile'); flush(); location.hash = 'jour'; render(true); toast('Tout est effacé');
     if (remote) for (const k of gone) try { await remote.doc(k).delete(); } catch {} // en cas d'échec, la prochaine synchronisation recommence
   },
@@ -376,7 +450,6 @@ const ACT = {
     drop('s-' + x.key); drop('pick'); restT = null; redo.clear(); location.hash = 'jour'; render(true);
     toast(pr.length ? `Séance enregistrée. Record : ${pr[0]}${pr.length > 1 ? ` et ${plural(pr.length - 1, 'autre')}` : ''}` : 'Séance enregistrée', () => { put(k, id, { del: 1 }); setUi('s-' + x.key, old); setUi('pick', { d: today(), f: x.p.freq, i: x.idx }); });
   },
-  aiadd() { addFood(ai, fday(), nowSlot()); ai = null; $('fai')?.reset(); render(); },
   async coach() {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
     const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, exercices: l.ex })) };
@@ -400,7 +473,11 @@ document.addEventListener('click', e => {
   }
   if (D.who) { const go = pending.done; pending = null; try { imported(go(+D.who)); } catch (e) { say(e.message); } render(); }
   if (D.dell) { const l = lifts().find(q => q.id === D.dell), k = mk('lift-', l.d), { id, ...v } = l; put(k, id, { del: 1 }); render(); toast('Séance supprimée', () => put(k, id, v)); }
-  if (D.delf) { const q = mealsOf(fday()).find(q => q.id === D.delf), k = mk('food-', q.d), { id, ...v } = q; put(k, id, { del: 1 }); render(); toast('Aliment supprimé', () => put(k, id, v)); }
+  if (D.delf) { const q = unlog(D.delf); render(); toast('Aliment supprimé', () => relog(q)); }
+  if (D.stop) stop(shotOf(D.stop)); if (D.shut) shut(shotOf(D.shut));
+  if (D.none) { const s = shotOf(D.none), l = kept(s); l.forEach(q => unlog(q.id)); shut(s); toast('Repas retiré', () => l.forEach(relog)); }
+  if (D.never) { const no = profile().no || []; setProfile({ no: [...no, D.never] }); render(); toast(`${D.never} : plus dans tes menus`, () => setProfile({ no })); }
+  if (D.back) { setProfile({ no: profile().no.filter(n => n !== D.back) }); render(); }
   if (D.delw) { const d = D.delw, k = mk('body-', d), { t, ...old } = days()[d], { w, bf, mm, vf, ...rest } = old; put(k, d, { ...rest, x: 1 }); render(); toast('Pesée supprimée, un nouvel import ne la ramènera pas', () => put(k, d, old)); }
   if (D.food) { food = found[D.food]; render(); $('f-g').select(); $('f-g').focus(); }
   if (D.new) { food = { n: $('f-n').value.trim().slice(0, 60), fresh: true }; render(); $('f-kcal').focus(); }
@@ -408,7 +485,6 @@ document.addEventListener('click', e => {
   if (D.copy) { addFood(mealsOf(C.addDays(fday(), -1)).filter(q => slotOf(q) === +D.copy), fday(), +D.copy); render(); }
   if (D.ate) { const x = ctx(), q = menuOf(x, x.T).list.find(q => q.i === +D.ate); addFood(q.items, x.T, q.i); render(); }
   if (D.shift) { const a = turns(); setUi('shift', { a: [0, 1, 2, 3].map(i => (a[i] || 0) + (i === +D.shift ? 1 : 0)) }); render(); }
-  if (D.aidel) { ai.splice(D.aidel, 1); if (!ai.length) ai = null; render(); }
 });
 document.addEventListener('toggle', e => { if (e.target.id) opened[e.target.open ? 'add' : 'delete'](e.target.id); }, true);
 document.addEventListener('input', e => {
@@ -425,22 +501,26 @@ document.addEventListener('change', e => {
   if (el.id === 'metric') { metric = el.value; now(); }
   if (el.id === 'fday') { foodDay = !el.value || el.value >= today() ? null : el.value; now(); }
   if (D.alt) { if (ui('s-' + X.key)) edit(X.key, v => { for (const k in v) if (k.startsWith(D.alt + '-')) delete v[k]; }); swapping = null; setProfile({ swaps: { ...profile().swaps, [D.alt]: el.value } }); now(); }
-  if (D.fg) { const q = mealsOf(fday()).find(q => q.id === D.fg), g = C.num(el.value); if (q && g > 0 && g < 5000) { const { id, ...v } = scaled(q, g); put(mk('food-', q.d), id, v); } now(); }
-  if (D.aig) { const g = C.num(el.value); if (g > 0 && g < 5000) ai[D.aig] = scaled(ai[D.aig], g); now(); }
+  if (D.fg) { const q = meals()[D.fg], g = C.num(el.value); if (q && g > 0 && g < 5000) relog({ id: D.fg, ...scaled(q, g) }); now(); }
+  if (D.shm) { const s = shotOf(D.shm); moveShot(s, s.d, +el.value); now(); }
+  if (D.shd) { const s = shotOf(D.shd); if (el.value && el.value <= today()) moveShot(s, el.value, s.m); now(); }
+  if ((el.id === 'cam' || el.id === 'pics') && el.files[0]) snap(el.files[0]);
   if (el.id === 'file' && el.files[0]) importFile(el.files[0]);
 });
-async function shrink(f) { const u = URL.createObjectURL(f), i = new Image(); i.src = u; await i.decode(); const s = Math.min(1, 1200 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = i.width * s; c.height = i.height * s; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); return new Promise(r => c.toBlob(r, 'image/jpeg', .85)); }
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target.id, v = id => $(id)?.value ?? '', n = id => C.num(v(id));
   if (f === 'fprofile') {
-    const first = !!$('p-w'), w = n('p-w'), bf = n('p-bf'), years = n('p-years');
-    if (first && profile()) { render(true); return toast('Ton profil existait déjà sur ton compte : le voici'); }
-    if (first && !(w >= 30 && w <= 300)) return toast('Vérifie ton poids en kilos'); if (first && bf != null && (bf < 3 || bf > 65)) return toast('Vérifie ta masse grasse en %');
-    if (!(years >= 0 && years <= 60)) return toast('Vérifie tes années de musculation');
-    const o = { sex: v('p-sex'), age: Math.round(n('p-age')), height: n('p-height'), years, freq: +v('p-freq'), goal: v('p-goal'), equip: v('p-equip'), exclude: v('p-exclude').trim() }; for (const k of ['veg', 'nolac', 'nogluten', 'whey']) o[k] = $('p-' + k).checked;
-    if (first) { o.start = today(); if (changed($('p-w')) || changed($('p-bf'))) addDays({ [today()]: { w, ...(bf != null ? { bf } : {}) } }, true); }
-    const odd = C.banned(o.exclude).unknown; setProfile(o); e.target.reset(); render(first);
-    toast(odd.length ? `Enregistré. « ${odd[0]} » n’est pas dans ma liste d’aliments : si c’est une famille, écris les aliments un par un` : first ? 'Programme créé' : 'Profil enregistré');
+    const first = !!$('p-w'), w = n('p-w'), bf = n('p-bf'), years = n('p-years'), o = { age: Math.round(n('p-age')), height: n('p-height') };
+    if (first) {
+      if (profile()) { render(true); return toast('Ton programme existait déjà sur ton compte : le voici'); }
+      if (!(w >= 30 && w <= 300)) return toast('Vérifie ton poids en kilos'); if (bf != null && (bf < 3 || bf > 65)) return toast('Vérifie ta masse grasse en %');
+      if (changed($('p-w')) || changed($('p-bf'))) addDays({ [today()]: { w, ...(bf != null ? { bf } : {}) } }, true);
+      setProfile({ ...BASE, ...o, sex: v('p-sex'), start: today() });
+    } else {
+      if (!(years >= 0 && years <= 60)) return toast('Vérifie tes années de musculation');
+      setProfile({ ...o, years, freq: +v('p-freq'), goal: v('p-goal'), equip: v('p-equip'), plate: n('p-plate') });
+    }
+    e.target.reset(); render(first); toast(first ? 'Programme créé' : 'Réglages enregistrés');
   }
   if (f === 'fbody') {
     const o = {}, L = { w: [30, 300], bf: [3, 65], mm: [10, 150] }, d = $('b-d'); for (const k in L) { const q = n('b-' + k); if (q == null) continue; if (q < L[k][0] || q > L[k][1]) return toast('Une valeur semble fausse, vérifie-la'); o[k] = C.r1(q); }
@@ -464,31 +544,26 @@ document.addEventListener('submit', async e => {
     else { const o = Imports.parseQuick(s, today()); ok = Object.keys(o).length; addDays(o, true); }
     if (!ok) return toast('Texte non reconnu : suis le format de l’exemple'); e.target.reset(); render(); toast(s[0] === '{' ? 'Sauvegarde restaurée' : 'Données importées');
   }
-  if (f === 'fai') {
-    const t = v('ai-t').trim(), file = $('ai-f')?.files[0]; if (!t && !file) return toast('Décris le repas ou ajoute une photo');
-    const b = e.target.querySelector('button'), show = () => tab() === 'repas' ? render() : soft(); b.disabled = true; b.textContent = 'Claude réfléchit…'; // réponse arrivée sur un autre écran : ne pas gêner la saisie
-    try {
-      const images = file ? { images: [await shrink(file).catch(() => { throw { code: 'image_rejected' }; })] } : {};
-      const r = await sample.json(`Estime la nutrition de ce repas. Réponds uniquement par un tableau JSON, un élément par aliment, en comptant l'huile et les sauces probables : [{"n":"nom français court","g":grammes,"kcal":total,"p":protéines g,"c":glucides g,"f":lipides g}]. Valeurs totales pour la portion mangée, pas pour 100 g. Si la photo montre une étiquette nutritionnelle, utilise ses valeurs. Repas décrit : ${JSON.stringify(t || 'voir la photo')}`, images);
-      const l = [].concat(r ?? []).map(q => ({ n: String(q?.n || 'Aliment').slice(0, 60), g: Math.round(C.num(q?.g) || 0), kcal: Math.round(C.num(q?.kcal) || 0), p: C.r1(C.num(q?.p) || 0), c: C.r1(C.num(q?.c) || 0), f: C.r1(C.num(q?.f) || 0) })).filter(q => q.g > 0 && q.kcal >= 0 && q.kcal < 5000).slice(0, 15);
-      if (!l.length) throw { code: 'invalid_json' }; ai = l; show();
-    } catch (err) { const m = aiError(err); show(); toast(m); }
-  }
+  if (f === 'fai') { const desc = v('ai-t').trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); e.target.reset(); document.activeElement?.blur(); ask(addShot({ d: fday(), m: nowSlot(), desc })); }
+  const s = e.target.dataset.shot && shotOf(e.target.dataset.shot);
+  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Écris ce qui change'); s.fix = t; document.activeElement?.blur(); if (s.src && canImg || s.desc || t) ask(s); else toast('Écris ce que tu as mangé'); }
 });
 addEventListener('hashchange', () => { swapping = null; food = null; render(true); }); addEventListener('resize', draw); addEventListener('online', flush);
 document.addEventListener('visibilitychange', () => { flush(); if (!document.hidden && shown !== today()) soft(); }); // écran verrouillé : la saisie part tout de suite ; page rouverte le lendemain : la date suit
 addEventListener('pagehide', flush);
 
 /* ---------- Démarrage ---------- */
-const keep = () => ({ foodDay, metric, food, ai, fields: typed('input,textarea,select') });
-const boot = d => { if (d?.fields) { ({ foodDay = null, metric = 'w', food = null, ai = null } = d); render(); refill(d.fields); sumFood(); } }; // nouvelle version de la page : remet l'écran et la saisie en cours
+const keep = () => ({ foodDay, metric, food, fields: typed('input,textarea,select') });
+const boot = d => { if (d?.fields) { ({ foodDay = null, metric = 'w', food = null } = d); render(); refill(d.fields); sumFood(); } }; // nouvelle version de la page : remet l'écran et la saisie en cours
 loading = !!window.claude?.use && !profile(); render();
 const hot = window.claude?.hot; hot?.snapshot?.(keep); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+const asking = window.claude?.use ? claude.use('sample').then(async s => { sample = s || null; canImg = !!(await s?.limits().catch(() => null))?.images; }).catch(() => { sample = null; }).then(() => soft()) : null;
+const ready = () => { if (!(synced || solo) || !autoProfile()) return false; toast('Programme créé avec tes données : 4 séances par semaine, en salle. À changer dans « Données » si besoin'); return true; };
+if (solo && ready()) render();
 if (window.claude?.use) {
   const done = s => { if (s) showStatus(s); if (loading) { loading = false; soft(); } };
   const slow = setTimeout(() => { late = !profile(); done('Connexion lente : ce qui s’affiche n’est peut-être pas à jour'); }, 10000);
-  const alone = s => { clearTimeout(slow); remote = null; if (late) { late = false; soft(); } done(s); };
-  claude.use('sample').then(async s => { if (!s) return; sample = s; try { canImg = !!(await s.limits()).images; } catch {} soft(); }).catch(() => {});
+  const alone = s => { clearTimeout(slow); remote = null; solo = true; const made = ready(); if (late || made) { late = false; soft(); } done(s); };
   Promise.all([claude.use('db'), claude.use('user')]).then(async ([db, user]) => {
     const id = user && await user.id(); if (!db || !id) return alone('Pas de lien avec ton compte Claude : ces données restent dans ce navigateur, qui peut les effacer');
     remote = db.collection('data/users/' + id);
@@ -500,7 +575,7 @@ if (window.claude?.use) {
         clearTimeout(slow); late = false;
         for (const k of cut) if (store[k]) dirty.add(k); else if (seen.has(k)) remote?.doc(k).delete().catch(() => {});
         if (!synced) for (const k in store) if (!seen.has(k)) dirty.add(k);
-        synced = true; if (!dirty.size) showStatus('Synchronisé avec ton compte Claude'); flush();
+        synced = true; if (ready()) ch = true; if (!dirty.size) showStatus('Synchronisé avec ton compte Claude'); flush();
       }
       if (sure || profile()) loading = false; if (ch || was && !loading) soft();
     }, () => alone('Synchronisation indisponible, données gardées sur cet appareil'));

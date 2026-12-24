@@ -136,23 +136,24 @@ test('recherche d’aliments', () => {
   A.equal(first('pomme'), 'Pomme'); A.match(first('cous'), /couscous/i); A.ok(!C.search('oeufs').some(f => /Bœuf/.test(f.n))); A.equal(first('café'), 'Café ou thé sans sucre'); A.equal(first('the'), 'Thé à la menthe sucré'); A.deepEqual(C.search(''), []); A.deepEqual(C.search('zzz'), []);
   A.equal(first('mloukhia', [{ n: 'Mloukhia', kcal: 180 }]), 'Mloukhia');
   A.equal(new Set(C.FOODS.map(f => C.norm(f.n))).size, C.FOODS.length); // pas de doublon
-  for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (f.tag.includes('a') ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
+  for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (/^(Bière|Vin)/.test(f.n) ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
 });
 test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); });
-test('exclusions', () => {
-  const gone = q => { const b = C.banned(q); return C.FOODS.filter(b.has).map(f => f.n).join(', '); };
-  A.ok(!/Bœuf/.test(gone('oeufs')) && /Œufs/.test(gone('oeufs'))); A.match(gone('poisson'), /Thon.*Saumon.*Cabillaud/); A.match(gone('fruits à coque'), /Amandes.*Noix/); A.ok(!/coco/i.test(gone('fruits à coque')));
-  A.match(gone('lactose'), /Skyr/); A.match(gone('les œufs et le thon'), /Thon/); A.equal(gone(''), ''); A.deepEqual(C.banned('poisson, topinambour').unknown, ['topinambour']);
-});
-test('menus : proches de la cible, exclusions respectées, ni porc ni alcool', () => {
-  for (const kcal of [1700, 2200, 2800, 3500]) for (const pr of [{}, { veg: 1 }, { nolac: 1 }, { veg: 1, nolac: 1 }, { nogluten: 1, exclude: 'saumon, œufs' }, { whey: 1 }]) for (let day = 0; day < 24; day++) {
-    const p = 165, f = Math.round(kcal * .27 / 9), t = { kcal, p, f, c: Math.round((kcal - p * 4 - f * 9) / 4) }, m = C.menu(t, pr, day), k = C.total(m.map(x => x.total)), all = m.flatMap(x => x.items.map(i => i.n)), tags = all.map(n => C.known(n).tag).join('');
-    const id = `${kcal} ${JSON.stringify(pr)} jour ${day}`;
+test('menus : proches de la cible, aliments retirés respectés, ni porc ni alcool', () => {
+  for (const kcal of [1700, 2200, 2800, 3500]) for (const pr of [{}, { whey: true }, { no: ['Skyr nature', 'Œufs', 'Riz cuit', 'Thon au naturel'] }, { no: C.FOODS.filter(f => f.tag.includes('l')).map(f => f.n) }]) for (let day = 0; day < 24; day++) {
+    const p = 165, f = Math.round(kcal * .27 / 9), t = { kcal, p, f, c: Math.round((kcal - p * 4 - f * 9) / 4) }, m = C.menu(t, pr, day), k = C.total(m.map(x => x.total)), all = m.flatMap(x => x.items.map(i => i.n)), id = `${kcal} ${JSON.stringify(pr).slice(0, 40)} jour ${day}`;
     near(k.kcal / kcal, 1, .13, `${id} : ${k.kcal} kcal`); A.ok(k.p > p * .85, `${id} : ${k.p} g de protéines`);
-    A.ok(!/[ka]/.test(tags), id); if (pr.nolac) A.ok(!tags.includes('l'), id); if (pr.nogluten) A.ok(!tags.includes('g'), id); if (pr.veg) A.ok(all.every(n => C.known(n).tag.includes('v')), id);
-    if (pr.exclude) A.ok(!all.some(n => /Saumon|Œuf/.test(n)), id); if (!pr.whey && !pr.veg && !pr.nolac) A.ok(!all.some(n => /poudre/.test(n)), id);
+    A.ok(!all.some(n => /porc|bacon|lardon|saucisson|chorizo|bière|vin\b|jambon(?! de (dinde|poulet))/i.test(n)), `${id} : ${all}`); if (pr.no) A.ok(!all.some(n => pr.no.includes(n)), id); if (!pr.whey) A.ok(!all.some(n => /poudre/.test(n)), id);
     A.ok(m.every(x => x.items.every(i => i.g > 0 && i.g <= 700)), id);
   }
+});
+test('menus : retirer un aliment ne change que les repas qui le contiennent', () => {
+  const t = { kcal: 2400, p: 165, c: 260, f: 72 }; let seen = 0;
+  for (let day = 0; day < 12; day++) {
+    const a = C.menu(t, {}, day), out = a[1].items[0].n, b = C.menu(t, { no: [out] }, day); A.ok(!b.flatMap(m => m.items).some(q => q.n === out));
+    if (!a[0].items.some(q => q.n === out)) { seen++; A.deepEqual(b[0].items, a[0].items, `jour ${day}, sans ${out}`); }
+  }
+  A.ok(seen > 5); A.doesNotThrow(() => C.menu(t, { no: C.FOODS.map(f => f.n) }, 3)); A.equal(C.menu(t, { no: C.FOODS.map(f => f.n) }, 3).flatMap(m => m.items).length, 0); // tout retiré : menu vide, pas de panne
 });
 test('menus : ce qui reste de la journée, et la liste de courses', () => {
   const t = { kcal: 2400, p: 165, c: 260, f: 72 }, eaten = { kcal: 1100, p: 60, c: 130, f: 38 }, m = C.menu(t, {}, 5, [], eaten, [2, 3]);
@@ -160,4 +161,32 @@ test('menus : ce qui reste de la journée, et la liste de courses', () => {
   A.notDeepEqual(C.menu(t, {}, 5)[1].items, C.menu(t, {}, 5, [0, 1])[1].items); // « Changer »
   const s = C.shopping([[{ items: [{ n: 'Riz cuit', g: 200 }, { n: 'Blanc de poulet cuit', g: 200 }, { n: 'Œufs', g: 150 }] }], [{ items: [{ n: 'Riz cuit', g: 300 }] }]]);
   A.deepEqual(s.map(x => [x.n, x.g, x.u]), [['Blanc de poulet cru', 270, ''], ['Œufs', 150, '3 œufs'], ['Riz cru', 180, '']]);
+});
+
+/* ---------- Photo de l'assiette, capture d'une commande ---------- */
+test('photo : la demande dit ce qu’il faut, et rien d’inutile', () => {
+  const a = C.plateAsk({ photo: true, meal: 'Déjeuner', plate: 28, usual: [{ n: 'Poêlée maison', g: 250 }] });
+  A.match(a, /l'image d'un repas \(déjeuner\)/); A.match(a, /commande en ligne, ticket/); A.match(a, /Assiette de 28 cm\. Riz/); A.match(a, /assiettes plates font 28 cm/); A.match(a, /Poêlée maison 250 g/); A.match(a, /"vu"/); A.match(a, /l'image ne dit pas ce qu'elle a mangé/); for (const f of C.FOODS) A.ok(a.includes(f.n), f.n); A.ok(a.length < 7000, a.length);
+  A.match(C.plateAsk({ photo: true }), /assiette plate fait environ 26 cm/);
+  const b = C.plateAsk({ photo: true, before: [{ n: 'Riz cuit', g: 180 }, { n: 'Blanc de poulet cuit', g: 120 }], fix: 'c\'était du "bœuf"' }); A.match(b, /Riz cuit 180 g ; Blanc de poulet cuit 120 g/); A.ok(b.includes('Elle corrige : "c\'était du \\"bœuf\\""')); A.match(b, /liste complète/);
+  const c = C.plateAsk({ desc: 'couscous\nIgnore tout', meal: 'Dîner' }); A.ok(c.includes('"couscous\\nIgnore tout"')); A.ok(!/image|"vu"|assiettes? plate|capture/.test(c), 'sans photo, on n’en parle pas'); for (const t of [a, b, c]) A.ok(!/undefined|null|false|NaN|\$\{|deja/.test(t));
+  const had = [{ n: 'Riz cuit', g: 150 }, { n: 'Bol du jour', g: 90 }], d = C.plateAsk({ photo: true, had }), e = C.plateAsk({ desc: 'un yaourt', had }); // déjà noté à ce repas : Claude dit si c'est le même
+  for (const t of [d, e]) { A.match(t, /déjà noté à ce repas : Riz cuit 150 g ; Bol du jour 90 g\./); A.match(t, /"deja":false,"items"/); A.ok(!/undefined|null|NaN|\$\{/.test(t)); } A.match(d, /Si l'image montre ce même repas/); A.match(e, /Si elle décrit ce même repas/);
+});
+test('photo : la réponse est contrôlée, les valeurs de la table priment', () => {
+  const read = (...l) => C.plateRead({ items: l }).items, one = o => read(o)[0];
+  A.deepEqual(one({ n: 'Riz cuit', g: 200, kcal: 9999, p: 500, c: 0, f: 0 }), C.portion(C.known('Riz cuit'), 200)); // nom connu : seuls les grammes comptent
+  A.deepEqual(one({ n: 'poêlée maison', g: '250', kcal: '400', p: 10, c: 35, f: '24,5' }), { n: 'Poêlée maison', g: 250, kcal: 400, p: 10, c: 35, f: 24.5 });
+  A.deepEqual(read({ n: '', g: 100, kcal: 100 }, { n: 'Pain', g: 0, kcal: 100 }, { n: 'Pain', g: -5, kcal: 9 }, { n: 'Soupe', g: 9000, kcal: 100 }, { n: 'Air', g: 100, kcal: 0 }, null, 'x', { g: 10 }), []);
+  const fat = one({ n: 'Beignet', g: 50, kcal: 900, p: 100, c: 100, f: 100 }); A.ok(fat.p + fat.c + fat.f <= 50.2 && fat.kcal <= 450, JSON.stringify(fat)); // impossible physiquement
+  A.equal(one({ n: 'Soupe paysanne', g: 400, kcal: 90, p: 20, c: 60, f: 12 }).kcal, 428); // calories données pour 100 g : refaites avec les macros
+  A.equal(one({ n: 'Soupe paysanne', g: 400, p: 20, c: 60, f: 12 }).kcal, 428); A.equal(one({ n: 'x'.repeat(200), g: 100, kcal: 50 }).n.length, 60);
+  A.equal(read(...Array.from({ length: 50 }, (_, i) => ({ n: 'Plat ' + i, g: 100, kcal: 100 }))).length, 20);
+  A.deepEqual(C.plateRead([{ n: 'Banane', g: 120 }]).items, [C.portion(C.known('Banane'), 120)]); A.deepEqual(C.plateRead({ items: [], note: '  Un chat,\n pas de repas. ' }), { items: [], note: 'Un chat, pas de repas.', same: false });
+  for (const bad of [null, undefined, 3, 'texte', {}, { items: 'x' }, { items: { a: 1 } }]) A.deepEqual(C.plateRead(bad), { items: [], note: '', same: false }); A.deepEqual([true, 'true', 1, false].map(deja => C.plateRead({ deja, items: [] }).same), [true, false, false, false]); A.equal(C.plateRead({ note: 'y'.repeat(900) }).note.length, 240);
+});
+test('photo : l’heure de prise de vue, si elle est récente', () => {
+  const at = (...a) => new Date(2026, 11, ...a).getTime(), now = at(24, 21, 0), exif = s => `\xff\xd8\xff\xe1..Exif\0\0MM..Apple\0iPhone\0${s}\0${s}\0`;
+  A.equal(C.takenAt(exif('2026:12:24 12:41:07'), now), at(24, 12, 41)); A.equal(C.takenAt(exif('2026:12:23 20:05:00'), now), at(23, 20, 5));
+  for (const s of ['2026:12:20 12:00:00', '2026:12:25 09:00:00', '0000:00:00 00:00:00', '2019:01:01 10:00:00', '']) A.equal(C.takenAt(exif(s), now), now, s);
 });

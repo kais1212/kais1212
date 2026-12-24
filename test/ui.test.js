@@ -24,7 +24,10 @@ function server(docs = {}) {
       window.__push = (l, c) => subs.forEach(f => f(snap(l, c))); window.__calls = [];
       const db = { collection: q => { if (q.split('/').length % 2 === 0) throw TypeError('chemin'); return { doc: id => ({ set: async v => { const code = await __set(id, JSON.stringify(v)); if (code) throw { code, message: 'x' }; }, delete: () => __del(id) }), onSnapshot: next => { subs.push(next); if (cache) setTimeout(() => next(snap(cache, true)), 5); __first().then(l => next(snap(l, false))); return () => {}; } }; } };
       const ask = async (q, o) => { __calls.push(q); if (sample.error) throw { code: sample.error, message: 'x' }; o?.onText?.({ text: 'Bil', delta: 'Bil' }); return { text: sample.text, truncated: false }; };
-      ask.limits = async () => ({ images: true }); ask.json = async (q, o) => { __calls.push({ q, images: o?.images?.length || 0 }); if (sample.wait) await new Promise(r => setTimeout(r, sample.wait)); if (sample.error) throw { code: sample.error, message: 'x' }; return sample.json; };
+      ask.limits = async () => sample.noimg ? {} : { images: { maxPerRequest: 4 } }; ask.json = async (q, o) => { // sample.replies : une réponse par appel, la dernière se répète
+        const im = o?.images || [], l = sample.replies, r = l?.length > 1 ? l.shift() : l?.[0] || sample; __calls.push({ q, images: im.length, type: im[0] instanceof Blob ? im[0].type : '', size: im[0]?.size });
+        await new Promise((ok, no) => { const t = setTimeout(ok, r.wait || 0); o?.signal?.addEventListener('abort', () => { clearTimeout(t); no({ code: 'cancelled' }); }); }); if (r.error) throw { code: r.error, message: 'x' }; return structuredClone(r.json);
+      };
       window.claude = { hot: { snapshot: f => window.__keep = f, ready: f => f(window.__hot?.data) }, use: async n => none ? null : ({ db, user: { id: async () => 'u1' }, sample: sample ? ask : null })[n] ?? null };
     }, { cache: s.cache, sample: s.sample, none: s.none });
   };
@@ -40,27 +43,52 @@ async function open(ctx, { time = DAY + 'T09:00:00', hash = '', srv } = {}) {
 }
 const go = async (p, t) => { await p.click(`nav a[href="#${t}"]`); await p.waitForFunction(t => document.querySelector('nav a[aria-current]')?.hash === '#' + t, t); }, txt = (p, s) => p.locator(s).first().innerText().then(t => t.replace(/[\u00a0\u202f]/g, ' ')), toast = p => txt(p, '#toast');
 const stored = (p, k) => p.evaluate(k => Object.values(JSON.parse(localStorage['coach:d:' + k] || '{}')).filter(x => !x.del), k);
-async function profile(p, o = {}) {
-  await p.selectOption('#p-sex', o.sex || 'm'); await p.fill('#p-age', '30'); await p.fill('#p-height', '180'); if (await p.$('#p-w')) { await p.fill('#p-w', o.w || '82,5'); await p.fill('#p-bf', o.bf ?? '21'); }
-  if (o.freq) await p.selectOption('#p-freq', o.freq); await p.click('#fprofile .go');
+async function profile(p, o = {}) { // sans export Santé : le petit formulaire de secours
+  await p.selectOption('#p-sex', 'm'); await p.fill('#p-age', '30'); await p.fill('#p-height', '180'); await p.fill('#p-w', o.w || '82,5'); await p.fill('#p-bf', o.bf ?? '21'); await p.click('#fprofile .go');
 }
-const me = (o = {}) => ({ t: 5, sex: 'm', age: 30, height: 180, freq: 4, goal: 'auto', equip: 'salle', exclude: '', start: '2026-12-01', ...o });
+const me = (o = {}) => ({ t: 5, sex: 'm', age: 30, height: 180, years: 3, freq: 4, goal: 'auto', equip: 'salle', start: '2026-12-01', ...o });
 const account = (o = {}) => ({ profile: { items: { me: me(o) } }, 'body-2026-12': { items: { '2026-12-23': { t: 5, w: 82, bf: 21 } } } });
 const C = require('../app/core.js');
 function rich(o = {}) { // 90 jours de mesures, 30 séances et 20 jours de repas inventés
   const docs = { profile: { items: { me: me({ start: '2026-09-28', ...o }) } } }, put = (k, d, id, v) => { (docs[`${k}-${d.slice(0, 7)}`] ??= { items: {} }).items[id] = { t: 5, ...v }; }, ago = i => C.addDays(DAY, -i), p = docs.profile.items.me, L = [];
   for (let i = 0; i < 90; i++) put('body', ago(i), ago(i), { ...(i % 3 ? {} : { w: C.r1(81 + i * .045 + Math.sin(i) * .5), bf: C.r1(19 + i * .03 + Math.cos(i) * .4), mm: C.r1(62.4 - i * .004) }), steps: 8000 + i * 977 % 4000, sleep: C.r1(6.8 + i % 5 * .3), rhr: 57 + i % 4 });
   for (let i = 70; i > 1; i -= i % 7 < 4 ? 2 : 3) { const d = ago(i), P = C.program(p, 'seche', d, L), n = P.week * p.freq + P.done, x = P.sessions[P.done]; const l = { d, at: Date.parse(d + 'T18:00:00Z'), name: x.name, idx: P.done, freq: p.freq, ...(P.deload ? { deload: true } : {}), ex: x.ex.map(e => ({ n: e.name, rir: e.rir, sets: Array.from({ length: e.sets }, () => ({ kg: e.kind === 'c' ? 0 : e.kind === 'd' ? 22 : 82.5, reps: Math.min(e.hi, e.lo + 1 + n % 3) })) })) }; L.unshift(l); put('lift', d, 'l' + i, l); }
-  for (let i = 0; i < 20; i++) C.menu(C.targets(p, { w: 81, bf: 19, fat: [19] }, {}, ago(i)), p, i).slice(0, i ? 4 : 2).forEach(m => m.items.forEach((q, j) => put('food', ago(i), `f${i}-${m.i}-${j}`, { ...q, d: ago(i), m: m.i, at: Date.parse(ago(i) + 'T06:00:00Z') + m.i * 144e5 + j })));
+  for (let i = 0; i < 20; i++) C.menu(C.targets(p, { w: 81, bf: 19, fat: [19] }, {}, ago(i)), {}, i).slice(0, i ? 4 : 2).forEach(m => m.items.forEach((q, j) => put('food', ago(i), `f${i}-${m.i}-${j}`, { ...q, d: ago(i), m: m.i, at: Date.parse(ago(i) + 'T06:00:00Z') + m.i * 144e5 + j })));
   return docs;
 }
+async function photo(p, taken = '', w = 1600, h = 1200) { // JPEG dessiné dans la page, avec une date de prise de vue au besoin
+  const b = Buffer.from(await p.evaluate(([w, h]) => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w; c.height = h; g.fillStyle = '#c84'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.arc(w / 2, h / 2, h / 3, 0, 7); g.fill(); return c.toDataURL('image/jpeg').split(',')[1]; }, [w, h]), 'base64');
+  const e = Buffer.from(`Exif\0\0MM\0*\0\0\0\b\0\0\0\0\0\0${taken}\0`, 'latin1'), app1 = Buffer.concat([Buffer.from([255, 225, 0, e.length + 2]), e]);
+  return { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: taken ? Buffer.concat([b.subarray(0, 2), app1, b.subarray(2)]) : b };
+}
+async function capture(p, taken = '') { // PNG haut comme un écran d'iPhone, avec du texte, daté au même endroit qu'une capture iOS
+  const b = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1320; c.height = 2868; g.fillRect(0, 0, 1320, 2868); g.fillStyle = '#fff'; g.font = '44px sans-serif'; ['Votre commande', '1x  Bol du jour', 'Riz, poulet, avocat, sauce yaourt'].forEach((t, i) => g.fillText(t, 80, 300 + i * 90)); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  const body = Buffer.from(`eXIfMM\0*\0\0\0\b\0\0\0\0\0\0${taken}\0`, 'latin1'), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(body.length - 4); crc.writeUInt32BE(require('node:zlib').crc32(body));
+  return { name: 'IMG_0002.PNG', mimeType: 'image/png', buffer: Buffer.concat([b.subarray(0, 33), len, body, crc, b.subarray(33)]) };
+}
+const plate = (note = '', ...l) => ({ json: { vu: 'assiette de 26 cm', items: l.map(([n, g, kcal = 0, p = 0, c = 0, f = 0]) => ({ n, g, kcal, p, c, f })), note } }), foods = async (p, k = 'food-2026-12') => (await stored(p, k)).map(f => [f.n, f.g, f.d, f.m]);
 const finish = async (p, w = 60) => { for (const k of await p.locator('[data-done]').evaluateAll(a => a.map(b => b.dataset.done))) { const f = p.locator(`#kg-${k}`); if (!(await f.count())) continue; if (!(await f.getAttribute('placeholder')).match(/\d|lest/) && !(await f.inputValue())) await f.fill(String(w)); await p.click(`#ok-${k}`); } };
+const quick = (p, w = 60) => p.evaluate(w => { for (const k of [...document.querySelectorAll('[data-done]')].map(b => b.dataset.done)) { const f = document.getElementById('kg-' + k); if (!f) continue; if (!/\d|lest/.test(f.placeholder) && !f.value) { f.value = w; f.dispatchEvent(new Event('input', { bubbles: true })); } document.getElementById('ok-' + k)?.click(); } }, String(w)); // les mêmes gestes, sans attendre la souris
 
 /* ---------- Premier usage, séance ---------- */
 ui('premier usage : profil, objectif, programme', async () => {
   const c = await device(), p = await open(c); A.match(await txt(p, 'h1'), /programme part de tes données/);
-  await profile(p); A.equal(await txt(p, 'h1'), 'Haut A'); A.match(await txt(p, 'main'), /objectif sèche jusqu’à 15 % de masse grasse/); A.match(await toast(p), /Programme créé/);
-  A.deepEqual((await stored(p, 'body-2026-12')).map(d => [d.w, d.bf]), [[82.5, 21]]); A.equal((await stored(p, 'profile'))[0].years, 3); A.deepEqual(p.errors, []); await c.close();
+  A.equal(await p.locator('#fprofile label').count(), 5); await profile(p); A.equal(await txt(p, 'h1'), 'Haut A'); A.match(await txt(p, 'main'), /objectif sèche jusqu’à 15 % de masse grasse/); A.match(await toast(p), /Programme créé/);
+  A.deepEqual((await stored(p, 'body-2026-12')).map(d => [d.w, d.bf]), [[82.5, 21]]); const { t, ...q } = (await stored(p, 'profile'))[0]; A.deepEqual(q, { years: 3, freq: 4, goal: 'auto', equip: 'salle', age: 30, height: 180, sex: 'm', start: DAY });
+  await go(p, 'reglages'); await p.selectOption('#p-freq', '5'); await p.selectOption('#p-equip', 'halteres'); await p.fill('#p-plate', '28'); await p.click('#fprofile .go'); A.match(await toast(p), /Réglages enregistrés/); const r = (await stored(p, 'profile'))[0]; A.deepEqual([r.freq, r.equip, r.plate, r.sex, r.start], [5, 'halteres', 28, 'm', DAY]); A.equal(await p.inputValue('#p-plate'), '28');
+  await go(p, 'seance'); A.equal(await p.locator('#pick option').count(), 5); A.deepEqual(p.errors, []); await c.close();
+});
+ui('app faite pour une seule personne : ni questionnaire de régime, ni options passe-partout', async () => {
+  const generic = /v[ée]g[ée]t|vegan|gluten|laitage|lactose|porc|halal|casher|alcool|allerg|enceinte|grossesse|exclu/i;
+  for (const srv of [server(), server(rich())]) { const c = await device(), p = await open(c, { srv }); await p.waitForFunction(() => !/Chargement/.test(document.querySelector('h1').textContent));
+    for (const t of ['jour', 'seance', 'repas', 'corps', 'reglages']) { await go(p, t); await p.evaluate(() => document.querySelectorAll('details').forEach(d => d.open = true)); A.equal((await p.locator('main').innerHTML()).match(generic)?.[0], undefined, t); } A.deepEqual(p.errors, []); await c.close(); }
+});
+ui('programme créé tout seul avec Santé, après la réponse du serveur, sans jamais écraser un profil', async () => {
+  const known = { ui: { items: { me: { t: 5, sex: 'm', age: 31, height: 178 } } }, 'body-2026-12': account()['body-2026-12'] };
+  let srv = server(structuredClone(known)), c = await device(), p = await open(c, { srv }); await p.waitForFunction(() => document.querySelector('h1').textContent === 'Haut A'); A.match(await toast(p), /Programme créé avec tes données : 4 séances par semaine, en salle/); await p.waitForTimeout(200);
+  const { t, ...m } = srv.docs.profile.items.me; A.deepEqual(m, { years: 3, freq: 4, goal: 'auto', equip: 'salle', sex: 'm', age: 31, height: 178, start: DAY }); A.ok(t < 10, 'un profil réglé ailleurs doit gagner'); A.equal(srv.clash, 0); A.deepEqual(p.errors, []); await c.close();
+  srv = server({ ...structuredClone(known), profile: { items: { me: me({ freq: 3 }) } } }); srv.cache = Object.entries(known).map(([id, data]) => ({ id, data })); srv.off = true; c = await device(); p = await open(c, { srv }); await p.waitForTimeout(400); A.match(await txt(p, 'h1'), /Chargement/); A.deepEqual(await stored(p, 'profile'), []); // la copie en cache n'a pas le profil : on attend
+  srv.off = false; await p.waitForSelector('.hero [data-go=seance]'); await p.waitForTimeout(200); A.equal(srv.docs.profile.items.me.freq, 3); A.ok(!srv.writes.includes('profile')); A.deepEqual(p.errors, []); await c.close();
 });
 ui('séance : le choix et les saisies survivent à une fermeture', async () => {
   const c = await device(); let p = await open(c); await profile(p); await go(p, 'seance'); await p.selectOption('#pick', '2'); A.equal(await txt(p, 'h1'), 'Haut B');
@@ -90,7 +118,7 @@ ui('cinq semaines : séances, charges proposées, décharge, records', async () 
   for (let i = 0; i < 20; i++) {
     const d = new Date(Date.UTC(2026, 10, 2 + Math.floor(i / 4) * 7 + [0, 1, 3, 4][i % 4])).toISOString().slice(0, 10); p = await open(c, { time: d + 'T18:00:00', hash: '#seance' });
     if (i % 4 === 0) seen.push(await txt(p, '#ex-dvh .why'), await p.getAttribute('#kg-dvh-0', 'placeholder')); const phase = await txt(p, '.hero p'); if (i === 16) A.match(phase, /Semaine 5 sur 5, décharge/);
-    await finish(p); await p.click('[data-a=savelift]'); A.match(await txt(p, 'h1'), /c’est fait/); A.deepEqual(p.errors, []); await p.close();
+    await (i % 4 ? quick : finish)(p); await p.click('[data-a=savelift]'); A.match(await txt(p, 'h1'), /c’est fait/); A.deepEqual(p.errors, []); await p.close();
   }
   A.match(seen[0], /Première fois/); A.equal(seen[1], 'kg'); A.match(seen[2], /répétition de plus/); A.equal(seen[9], '50 kg'); A.match(seen[8], /Décharge/);
   p = await open(c, { time: '2026-12-07T18:00:00', hash: '#seance' }); A.match(await txt(p, '.hero p'), /Semaine 1 sur 5, reprise/); A.equal(await p.locator('details[id^="l-"]').count(), 20); await go(p, 'corps'); A.match(await txt(p, 'main'), /Développé couché barre/); await c.close();
@@ -112,8 +140,8 @@ ui('repas : recherche, unités, quantité modifiée, aliment personnel', async (
   await p.fill('#f-n', 'oeuf'); await p.click('[data-food="0"]'); A.equal(await p.inputValue('#f-g'), '1'); await p.fill('#f-g', '3'); A.match(await txt(p, '#f-sum'), /150 g : 215 kcal/); await p.selectOption('#f-u', { index: 0 }); A.equal(await p.inputValue('#f-g'), '150'); await p.selectOption('#f-u', { index: 1 }); A.equal(await p.inputValue('#f-g'), '3');
   A.equal(await p.inputValue('#f-m'), '1'); await p.click('#ffood .go'); let [f] = await stored(p, 'food-2026-12'); A.deepEqual([f.n, f.g, f.kcal, f.m, f.d], ['Œufs', 150, 215, 1, DAY]);
   await p.locator('[data-fg]').fill('100'); await p.locator('[data-fg]').blur(); [f] = await stored(p, 'food-2026-12'); A.deepEqual([f.g, f.kcal], [100, 143]);
-  await p.fill('#f-n', 'Kafteji maison'); await p.press('#f-n', 'Enter'); await p.fill('#f-kcal', '160'); await p.fill('#f-p', '6'); await p.fill('#f-g', '250'); await p.click('#ffood .go'); A.match(await txt(p, '.hero h1'), /^543 \//);
-  await p.fill('#f-n', 'kaft'); A.match(await txt(p, '[data-food="0"]'), /Kafteji maison[\s\S]*160 kcal/); await p.fill('#f-n', '');
+  await p.fill('#f-n', 'Ramequin maison'); await p.press('#f-n', 'Enter'); await p.fill('#f-kcal', '160'); await p.fill('#f-p', '6'); await p.fill('#f-g', '250'); await p.click('#ffood .go'); A.match(await txt(p, '.hero h1'), /^543 \//);
+  await p.fill('#f-n', 'rame'); A.match(await txt(p, '[data-food="0"]'), /Ramequin maison[\s\S]*160 kcal/); await p.fill('#f-n', '');
   await p.locator('[data-delf]').first().click(); A.equal((await stored(p, 'food-2026-12')).length, 1); await p.click('#toast button'); A.equal((await stored(p, 'food-2026-12')).length, 2); A.deepEqual(p.errors, []); await c.close();
 });
 ui('repas : menu du jour, ce qui reste, veille, courses', async () => {
@@ -124,20 +152,30 @@ ui('repas : menu du jour, ce qui reste, veille, courses', async () => {
   await p.locator('#shop summary').evaluate(e => e.click()); A.ok(await p.locator('#shop li').count() > 15); await p.close();
   p = await open(c, { time: '2026-12-25T09:00:00', hash: '#repas' }); await p.click('[data-copy="0"]'); A.ok((await stored(p, 'food-2026-12')).some(f => f.d === '2026-12-25' && f.m === 0)); await p.fill('#fday', DAY); await p.locator('#fday').blur(); A.match(await txt(p, 'main'), /Mangé jeu\. 24 déc\./); A.deepEqual(p.errors, []); await c.close();
 });
-ui('repas : exclusion inconnue signalée, texte tapé conservé', async () => {
-  const srv = server(account()); srv.sample = { text: 'ok', json: [{ n: 'Riz', g: 200, kcal: 260, p: 5, c: 56, f: 1 }] };
-  const c = await device(), p = await open(c, { srv, hash: '#reglages' }); await p.waitForSelector('#p-exclude'); await p.fill('#p-exclude', 'topinambour, poisson'); await p.click('#fprofile .go'); A.match(await toast(p), /« topinambour » n’est pas dans ma liste/);
-  await go(p, 'repas'); A.ok(!/Thon|Saumon|Cabillaud/.test(await txt(p, 'main'))); await p.fill('#ai-t', 'une grande assiette'); await p.click('[data-ate="0"]'); A.equal(await p.inputValue('#ai-t'), 'une grande assiette'); await c.close();
+ui('repas : un aliment retiré des menus n’y revient plus, puis se remet', async () => {
+  const c = await device(); let p = await open(c); await profile(p); await go(p, 'repas'); const first = p.locator('[data-never]').first(), name = await first.getAttribute('data-never'), all = () => p.locator('[data-never]').evaluateAll(l => l.map(b => b.dataset.never)), before = await all();
+  A.equal(await first.getAttribute('aria-label'), 'Ne plus proposer : ' + name); await first.click(); A.match(await toast(p), /plus dans tes menus/); A.ok(!(await all()).includes(name)); await p.click('#toast button'); A.deepEqual(await all(), before);
+  await p.locator('[data-never]').first().click(); await p.locator('#shop summary').evaluate(e => e.click()); A.ok(!(await txt(p, '#shop')).includes(name.replace(/ cuit.*/, ''))); await p.close(); p = await open(c, { hash: '#repas', time: '2026-12-26T09:00:00' }); A.ok(!(await all()).includes(name));
+  await p.click(`[data-back="${name}"]`); A.equal(await p.locator('[data-back]').count(), 0); A.deepEqual((await stored(p, 'profile'))[0].no, []); A.deepEqual(p.errors, []); await c.close();
+});
+ui('repas : la protéine en poudre n’entre dans les menus que si tu en notes', async () => {
+  const c = await device(), p = await open(c); await profile(p); await go(p, 'repas'); const seen = async () => { let n = 0; for (let i = 0; i < 6; i++) { n += /poudre/.test(await p.locator('#shop').innerHTML()) ? 1 : 0; await p.locator('[data-shift]').last().click(); } return n; }; A.equal(await seen(), 0);
+  await p.fill('#f-n', 'whey'); await p.click('[data-food="0"]'); await p.click('#ffood .go'); A.ok(await seen() > 0); A.deepEqual(p.errors, []); await c.close();
 });
 
 /* ---------- Corps, import, sauvegarde ---------- */
 const xml = (n, w, more = '') => '<HealthData>\n <Me HKCharacteristicTypeIdentifierDateOfBirth="1996-05-02" HKCharacteristicTypeIdentifierBiologicalSex="HKBiologicalSexMale"/>\n' + Array.from({ length: n }, (_, i) => { const d = new Date(Date.UTC(2026, 11, 23 - i)).toISOString().slice(0, 10), r = (t, u, v) => ` <Record type="HKQuantityTypeIdentifier${t}" sourceName="Zepp" unit="${u}" startDate="${d} 07:00:00 +0100" value="${v}"/>\n`; return r('BodyMass', 'kg', (w + i * .05).toFixed(2)) + r('BodyFatPercentage', '%', (.19 + i * .0004).toFixed(4)) + r('StepCount', 'count', 9000); }).join('') + more + '</HealthData>';
 const file = (name, s) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(s) });
-ui('import avant le profil : formulaire prérempli, aucune fausse pesée', async () => {
-  const c = await device(), p = await open(c); await p.click('[data-go=reglages]'); A.equal(await p.locator('#how-1,#how-2').count(), 0); A.ok(await p.getByText('Exporter toutes les données Santé').isVisible()); A.equal(await p.getAttribute('main a', 'href'), 'https://user.huami.com/privacy2/index.html#/'); // étapes en clair avant le premier import, repliées après
-  await p.setInputFiles('#file', file('export.xml', xml(40, 81))); await p.waitForFunction(() => /Importé/.test(prog.textContent)); A.equal(await p.locator('details#how-1,details#how-2').count(), 2); A.match(await txt(p, '#prog'), /40 pesées, 40 mesures de masse grasse, 40 jours de pas\. Crée maintenant ton profil/);
+ui('import sans la taille : formulaire prérempli, aucune fausse pesée', async () => {
+  const c = await device(), p = await open(c); await p.click('[data-go=reglages]'); await p.getByText('Exporter toutes les données Santé').waitFor(); A.equal(await p.locator('#how-1,#how-2').count(), 0); A.equal(await p.getAttribute('main a', 'href'), 'https://user.huami.com/privacy2/index.html#/'); // étapes en clair avant le premier import, repliées après
+  await p.setInputFiles('#file', file('export.xml', xml(40, 81))); await p.waitForFunction(() => /Importé/.test(prog.textContent)); A.equal(await p.locator('details#how-1,details#how-2').count(), 2); A.match(await txt(p, '#prog'), /40 pesées, 40 mesures de masse grasse, 40 jours de pas\. Il manque ta taille, ton âge ou ton poids/);
   await go(p, 'jour'); A.deepEqual([await p.inputValue('#p-sex'), await p.inputValue('#p-age'), (await p.inputValue('#p-w')).slice(0, 3)], ['m', '30', '81,']); await p.fill('#p-height', '180'); await p.click('#fprofile .go');
   A.equal((await p.evaluate(() => JSON.parse(localStorage['coach:d:body-2026-12'])))[DAY], undefined); A.match(await txt(p, 'main'), /9 000[\s\S]*pas par jour/); await go(p, 'corps'); A.match(await txt(p, 'h1'), /kg de gras/); A.ok(await p.locator('#chart circle').count() > 30); A.deepEqual(p.errors, []); await c.close();
+});
+ui('import Santé complet : le programme est prêt, sans rien remplir', async () => {
+  const c = await device(), p = await open(c); await p.click('[data-go=reglages]'); await p.setInputFiles('#file', file('export.xml', xml(40, 81, ' <Record type="HKQuantityTypeIdentifierHeight" sourceName="Santé" unit="cm" startDate="2024-01-05 07:00:00 +0100" value="181"/>\n')));
+  await p.waitForFunction(() => /Importé/.test(prog.textContent)); A.match(await txt(p, '#prog'), /Ton programme est prêt dans « Jour »\./); A.match(await toast(p), /Programme créé/); await go(p, 'jour'); A.equal(await txt(p, 'h1'), 'Haut A'); A.equal(await p.locator('#fprofile').count(), 0);
+  const { t, ...q } = (await stored(p, 'profile'))[0]; A.deepEqual(q, { years: 3, freq: 4, goal: 'auto', equip: 'salle', sex: 'm', age: 30, height: 181, start: DAY }); A.deepEqual(p.errors, []); await c.close();
 });
 ui('import : archive Zepp Life protégée, puis plusieurs personnes', async () => {
   const c = await device(), p = await open(c); await profile(p, { w: '81,5', bf: '' }); await go(p, 'reglages');
@@ -169,7 +207,7 @@ ui('synchro : une séance en cours se retrouve sur un appareil vide', async () =
 });
 ui('synchro : deux appareils, la dernière modification gagne, la saisie n’est pas coupée', async () => {
   const srv = server(account()), a = await device(), b = await device(), p = await open(a, { srv, hash: '#repas' }), q = await open(b, { srv, hash: '#repas' }); await p.waitForSelector('#f-n'); await q.waitForSelector('#f-n');
-  await q.fill('#ai-t', 'x').catch(() => {}); await q.fill('#f-n', 'riz'); await p.click('[data-ate="0"]'); await p.waitForTimeout(300); A.equal(await q.inputValue('#f-n'), 'riz'); A.match(await txt(q, '.hero h1'), /^0 \//); await q.fill('#f-n', ''); await q.locator('#f-n').blur(); await q.waitForFunction(() => !/^0 \//.test(document.querySelector('.hero h1').textContent), null, { timeout: 5000 });
+  await q.fill('#f-n', 'riz'); await p.click('[data-ate="0"]'); await p.waitForTimeout(300); A.equal(await q.inputValue('#f-n'), 'riz'); A.match(await txt(q, '.hero h1'), /^0 \//); await q.fill('#f-n', ''); await q.locator('#f-n').blur(); await q.waitForFunction(() => !/^0 \//.test(document.querySelector('.hero h1').textContent), null, { timeout: 5000 });
   await q.locator('[data-delf]').first().click(); await p.waitForTimeout(300); A.equal(await p.locator('[data-delf]').count(), await q.locator('[data-delf]').count()); const n = srv.writes.length; await p.waitForTimeout(1500); A.equal(srv.writes.length, n); A.equal(srv.clash, 0); A.deepEqual(p.errors.concat(q.errors), []); await a.close(); await b.close(); // pas de ping-pong
 });
 ui('synchro : rien ne s’écrit avant la réponse du serveur, la copie en cache s’affiche', async () => {
@@ -191,8 +229,8 @@ ui('synchro : téléphone verrouillé, écriture sans réponse', async () => {
 });
 ui('nouvelle version de la page : l’écran et la saisie en cours reviennent', async () => {
   const srv = server(account()), c = await device(), hot = data => c.addInitScript(d => { addEventListener('DOMContentLoaded', () => {}); window.__hot = { data: d, snapshot: f => window.__keep = f, ready: f => f(d) }; }, data);
-  let p = await open(c, { srv, hash: '#repas' }); await p.waitForSelector('#f-n'); await p.fill('#f-n', 'Kafteji'); await p.press('#f-n', 'Enter'); await p.fill('#f-kcal', '160'); const d = await p.evaluate(() => window.__keep()); await p.close(); await hot(d);
-  p = await open(c, { srv, hash: '#repas' }); await p.waitForSelector('#f-kcal'); await p.waitForTimeout(200); A.match(await txt(p, '#ffood h3'), /Kafteji/); A.equal(await p.inputValue('#f-kcal'), '160'); A.deepEqual(p.errors, []); await c.close();
+  let p = await open(c, { srv, hash: '#repas' }); await p.waitForSelector('#f-n'); await p.fill('#f-n', 'Ramequin'); await p.press('#f-n', 'Enter'); await p.fill('#f-kcal', '160'); const d = await p.evaluate(() => window.__keep()); await p.close(); await hot(d);
+  p = await open(c, { srv, hash: '#repas' }); await p.waitForSelector('#f-kcal'); await p.waitForTimeout(200); A.match(await txt(p, '#ffood h3'), /Ramequin/); A.equal(await p.inputValue('#f-kcal'), '160'); A.deepEqual(p.errors, []); await c.close();
 });
 ui('synchro : effacé sur un autre appareil, sans compte, ancienne version', async () => {
   const srv = server(account()), a = await device(), p = await open(a, { srv }); await p.waitForFunction(() => document.querySelector('h1').textContent === 'Haut A'); for (const k in srv.docs) delete srv.docs[k]; srv.docs.profile = { items: { wipe: { t: Date.parse(DAY + 'T10:00:00+01:00') } } }; await srv.push(); await p.waitForFunction(() => /programme part de tes données/.test(document.querySelector('h1').textContent)); await p.waitForTimeout(200); A.deepEqual(Object.keys(srv.docs), ['profile']); await a.close();
@@ -201,48 +239,110 @@ ui('synchro : effacé sur un autre appareil, sans compte, ancienne version', asy
   const s = await open(old, { hash: '#seance' }); A.equal(await txt(s, 'h1'), 'Bas A'); A.match(await txt(s, '#ex-squ'), /Hack squat/); A.equal(await s.inputValue('#kg-squ-0'), '100'); A.deepEqual(p.errors.concat(q.errors, s.errors), []); await old.close();
 });
 
-/* ---------- Claude ---------- */
-ui('Claude : estimation échappée et corrigeable, bilan, pannes', async () => {
-  const srv = server(account()); srv.sample = { text: 'Bilan <b>ok</b>', json: [{ n: '<img src=x onerror=alert(1)>Couscous', g: 300, kcal: 500, p: 30, c: 60, f: 14 }, { n: 'Yaourt', g: '125', kcal: '75', p: 5, c: 6, f: 3.8 }] };
-  const c = await device(), p = await open(c, { srv }); await p.waitForSelector('[data-a=coach]'); await p.click('[data-a=coach]'); await p.waitForFunction(() => coach.textContent === 'Bilan <b>ok</b>'); const q = await p.evaluate(() => __calls[0]); A.match(q, /"annees_de_musculation":3/); A.ok(!/"fat":\[/.test(q));
-  await go(p, 'repas'); await p.fill('#ai-t', 'couscous'); await p.setInputFiles('#ai-f', { name: 'p.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }); await p.click('#fai button'); await p.waitForSelector('[data-a=aiadd]'); A.equal(await p.evaluate(() => __calls[1].images), 1); A.equal(await p.locator('main img').count(), 0);
-  await p.fill('#aig-0', '150'); await p.locator('#aig-0').blur(); await p.click('[data-aidel="1"]'); await p.click('[data-a=aiadd]'); A.equal(await p.inputValue('#ai-t'), ''); const [f] = await stored(p, 'food-2026-12'); A.deepEqual([f.g, f.kcal, f.p], [150, 250, 15]); A.deepEqual(p.errors, []); await c.close();
-  for (const [error, seen, kept] of [['rate_limited', /réessaie plus tard/, true], ['not_granted', /pas autorisé/, false], ['sampling_disabled', /marche sans lui/, false], ['images_unavailable', /photos ne passent pas/, true], ['invalid_json', /précise les aliments/, true], ['upstream_error', /indisponible pour le moment/, true]]) { const s2 = server(account()); s2.sample = { error }; const c = await device(), p = await open(c, { srv: s2, hash: '#repas' }); await p.waitForSelector('#ai-t'); await p.fill('#ai-t', 'riz'); await p.click('#fai button'); await p.waitForFunction(() => document.getElementById('toast').className === 'on'); A.match(await toast(p), seen); await p.waitForTimeout(100); A.equal(await p.locator('#ai-t').count(), kept ? 1 : 0, error); if (kept) { A.equal(await p.inputValue('#ai-t'), 'riz'); A.ok(await p.isEnabled('#fai button')); A.equal(await p.locator('#ai-f').count(), error === 'images_unavailable' ? 0 : 1); } A.deepEqual(p.errors, []); await c.close(); }
-  // réponse arrivée pendant la saisie d'une série, sur un autre écran
-  const s3 = server(account()); s3.sample = { wait: 900, json: [{ n: 'Riz', g: 200, kcal: 260, p: 5, c: 56, f: 1 }] }; const c3 = await device(), p3 = await open(c3, { srv: s3, hash: '#repas' }); await p3.waitForSelector('#ai-t'); await p3.fill('#ai-t', 'riz'); await p3.click('#fai button'); await go(p3, 'seance');
-  await p3.locator('[id^=kg-]').first().focus(); await p3.keyboard.type('8'); await p3.evaluate(() => document.activeElement.mine = 1); await p3.waitForTimeout(1300); A.equal(await p3.evaluate(() => document.activeElement.mine), 1); await p3.keyboard.type('0'); A.equal(await p3.locator('[id^=kg-]').first().inputValue(), '80');
-  await go(p3, 'repas'); await p3.waitForSelector('[data-a=aiadd]'); A.deepEqual(p3.errors, []); await c3.close();
+/* ---------- Claude : photo de l'assiette, repas écrit, bilan ---------- */
+const NOON = DAY + 'T12:40:00', ready = p => p.waitForFunction(() => !document.querySelector('[data-stop]') && document.querySelector('.shot'));
+ui('photo : un geste depuis « Jour », tout est noté au bon repas', async () => {
+  const srv = server(account()); srv.sample = { replies: [plate('J’ai compté une cuillère d’huile', ['Riz cuit', 200], ['Blanc de poulet cuit', 150], ['Sauce <b>maison</b>', 10, 12, .4, 1.5, .5])] };
+  const c = await device(), p = await open(c, { srv, time: NOON }); await p.waitForSelector('[data-a=cam]'); A.deepEqual(await p.evaluate(() => ['cam', 'pics'].map(id => [document.getElementById(id).accept, document.getElementById(id).getAttribute('capture')])), [['image/*', 'environment'], ['image/*', null]]);
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-a=cam]')]); await chooser.setFiles(await photo(p, '', 4032, 3024)); await p.waitForFunction(() => /^on$/.test(document.getElementById('toast').className)); A.match(await toast(p), /Noté au déjeuner : 512 kcal/);
+  A.deepEqual(await foods(p), [['Riz cuit', 200, DAY, 1], ['Blanc de poulet cuit', 150, DAY, 1], ['Sauce <b>maison</b>', 10, DAY, 1]]); const [call] = await p.evaluate(() => __calls); A.deepEqual([call.images, call.type], [1, 'image/jpeg']); A.ok(call.size > 5000 && call.size < 6e5, call.size); A.match(call.q, /l'image d'un repas \(déjeuner\)/); A.ok(!/déjà noté/.test(call.q));
+  A.match(await txt(p, '.shot'), /Déjeuner : 512 kcal[\s\S]*52 g de protéines, 58 g de glucides, 7 g de lipides[\s\S]*J’ai compté une cuillère d’huile\. C’est une estimation, corrige-la/); A.equal(await p.locator('.shot b b, .shot li b').count(), 0); const [w, h] = await p.locator('.shot img').evaluate(i => [i.naturalWidth, i.naturalHeight]); A.deepEqual([w, h], [1265, 949]);
+  A.match(await txt(p, '.shot'), /Riz cuit 200 g, blanc de poulet cuit 150 g, sauce <b>maison<\/b> 10 g\./); const id = (await p.locator('.shot [data-fg]').first().getAttribute('data-fg')); await p.locator('.shot summary').click(); await p.fill('#cg-' + id, '300'); await p.locator('#cg-' + id).blur(); A.match(await txt(p, '.shot h3'), /Déjeuner : 642 kcal/); A.deepEqual((await foods(p))[0], ['Riz cuit', 300, DAY, 1]);
+  await p.click('.shot [data-shut]'); A.equal(await p.locator('.shot').count(), 0); A.equal(await p.evaluate(() => localStorage['coach:shots']), undefined); A.equal((await foods(p)).length, 3); await go(p, 'repas'); A.match(await txt(p, '.hero h1'), /^642 \//); await p.waitForTimeout(200); A.equal(Object.values(srv.docs['food-2026-12'].items).length, 3); A.ok(!JSON.stringify(srv.docs).includes('data:image')); // la photo ne part pas dans la base
+  A.deepEqual(p.errors, []); await c.close();
+});
+ui('photo : corriger avec des mots remplace la première estimation, « Annuler » la ramène', async () => {
+  const srv = server(account()); srv.sample = { replies: [plate('', ['Riz cuit', 200], ['Blanc de poulet cuit', 150]), plate('Noté, du bœuf', ['Riz cuit', 100], ['Bœuf maigre cuit', 150])] }; const c = await device(), p = await open(c, { srv, time: NOON, hash: '#repas' }); await p.waitForSelector('[data-a=pics]');
+  await p.setInputFiles('#pics', await photo(p)); await ready(p); await p.locator('.shot summary').click(); await p.click('.shot form button'); A.match(await toast(p), /Écris ce qui change/); await p.locator('.shot form input').fill('c’était du bœuf, moitié moins de riz'); await p.press('.shot form input', 'Enter'); await p.waitForFunction(() => /Bœuf/.test(document.querySelector('.shot').textContent));
+  const calls = await p.evaluate(() => __calls); A.equal(calls.length, 2); A.equal(calls[1].images, 1); A.match(calls[1].q, /Riz cuit 200 g ; Blanc de poulet cuit 150 g/); A.match(calls[1].q, /c’était du bœuf, moitié moins de riz/); A.deepEqual(await foods(p), [['Riz cuit', 100, DAY, 1], ['Bœuf maigre cuit', 150, DAY, 1]]); A.equal(await p.locator('.shot details[open]').count(), 0);
+  await p.click('#toast button'); A.deepEqual((await foods(p)).map(f => f[0]).sort(), ['Blanc de poulet cuit', 'Riz cuit']); A.match(await txt(p, '.shot'), /blanc de poulet cuit 150 g/i);
+  await p.locator('.shot summary').click(); await p.selectOption('.shot select', '3'); A.match(await txt(p, '.shot h3'), /Dîner/); A.deepEqual((await foods(p)).map(f => f[3]), [3, 3]); await p.fill('.shot input[type=date]', '2026-11-30'); await p.locator('.shot input[type=date]').blur(); A.deepEqual(await foods(p), []); A.equal((await foods(p, 'food-2026-11')).length, 2); A.match(await txt(p, '.shot h3'), /Dîner, lun\. 30 nov\./);
+  await p.click('.shot [data-none]'); A.deepEqual(await foods(p, 'food-2026-11'), []); A.equal(await p.locator('.shot').count(), 0); await p.click('#toast button'); A.equal((await foods(p, 'food-2026-11')).length, 2); A.deepEqual(p.errors, []); await c.close();
+});
+ui('photo : la date de prise de vue choisit le jour et le repas, un jour ouvert dans « Repas » aussi', async () => {
+  const srv = server(account()); srv.sample = plate('', ['Pizza margherita', 300]); const c = await device(), p = await open(c, { srv }); await p.waitForSelector('[data-a=pics]'); await p.setInputFiles('#pics', await photo(p, '2026:12:23 20:05:00')); await ready(p); A.match(await toast(p), /Noté au dîner, mer\. 23 déc\. :/); A.deepEqual((await foods(p)).map(f => f.slice(2)), [['2026-12-23', 3]]); A.match(await txt(p, '.shot h3'), /Dîner, mer\. 23 déc\. :/);
+  await p.setInputFiles('#pics', await photo(p, '2026:12:01 20:05:00')); await p.waitForFunction(() => /Petit-déjeuner :/.test(document.querySelector('.shot h3').textContent)); A.deepEqual((await foods(p)).map(f => f.slice(2))[1], [DAY, 0]); A.equal(await p.locator('.shot').count(), 1); // vieille photo : comptée pour maintenant, et la carte finie laisse la place
+  await go(p, 'repas'); await p.fill('#fday', '2026-12-22'); await p.locator('#fday').blur(); await p.setInputFiles('#pics', await photo(p, '2026:12:24 08:05:00')); await p.waitForFunction(() => /mar\. 22/.test(document.querySelector('.shot h3').textContent)); A.equal((await foods(p)).filter(f => f[2] === '2026-12-22').length, 1); A.deepEqual(p.errors, []); await c.close();
+});
+ui('capture d’une commande, puis photo du même repas : lue en grand, mise à jour, jamais comptée deux fois', async () => {
+  const srv = server(account()), again = plate('Plus de riz que prévu', ['Riz cuit', 220], ['Blanc de poulet cuit', 110], ['Avocat', 50]); again.json.deja = true; const extra = plate('', ['Glace', 100]); extra.json.deja = false; srv.sample = { replies: [plate('Portions de restaurant supposées', ['Riz cuit', 150], ['Blanc de poulet cuit', 110]), again, extra, again] };
+  const c = await device(), p = await open(c, { srv, time: DAY + 'T19:30:00' }), names = async () => (await foods(p)).map(f => f.slice(0, 2).join(' ') + (f[3] === 1 ? '' : ' ?')).sort(), first = ['Blanc de poulet cuit 110', 'Riz cuit 150'], full = ['Avocat 50', 'Blanc de poulet cuit 110', 'Riz cuit 220']; await p.waitForSelector('[data-a=pics]'); A.match(await txt(p, '.cam'), /Photo ou capture/);
+  await p.setInputFiles('#pics', await capture(p, '2026:12:24 12:05:00')); await ready(p); A.match(await toast(p), /Noté au déjeuner :/); A.deepEqual(await names(), first); const [w, h] = await p.locator('.shot img').evaluate(i => [i.naturalWidth, i.naturalHeight]); A.deepEqual([w, h], [722, 1568]); // la date de la capture compte, et le texte reste lisible
+  await p.setInputFiles('#cam', await photo(p, '2026:12:24 12:41:00')); await p.waitForFunction(() => /déjà noté/.test(document.querySelector('.shot').textContent)); A.match(await toast(p), /Repas déjà noté, mis à jour :/); A.deepEqual(await names(), full); A.match(await txt(p, '.shot'), /mis à jour, pas compté deux fois\. Plus de riz que prévu\./);
+  const calls = await p.evaluate(() => __calls); A.deepEqual(calls.map(q => [q.images, q.type]), [[1, 'image/jpeg'], [1, 'image/jpeg']]); A.match(calls[0].q, /commande en ligne/); A.ok(!/déjà noté/.test(calls[0].q)); A.match(calls[1].q, /déjà noté à ce repas : (Riz cuit 150 g ; Blanc de poulet cuit 110 g|Blanc de poulet cuit 110 g ; Riz cuit 150 g)\./);
+  await p.click('#toast button'); A.deepEqual(await names(), first); A.equal(await p.locator('.shot').count(), 0); // « Annuler » rend le repas d'avant
+  await p.setInputFiles('#cam', await photo(p, '2026:12:24 12:55:00')); await ready(p); A.match(await toast(p), /Noté au déjeuner :/); A.deepEqual(await names(), ['Blanc de poulet cuit 110', 'Glace 100', 'Riz cuit 150']); A.ok(!/déjà noté/.test(await txt(p, '.shot'))); // un dessert s'ajoute
+  await p.setInputFiles('#cam', await photo(p, '2026:12:23 20:10:00')); await p.waitForFunction(() => /Dîner/.test(document.querySelector('.shot h3').textContent)); A.match(await toast(p), /Noté au dîner, mer\. 23 déc\. :/); A.equal((await foods(p)).length, 6); A.ok(!/déjà noté/.test(await p.evaluate(() => __calls[3].q))); // rien d'autre à ce repas : « déjà » ne remplace rien
+  A.deepEqual(p.errors, []); await c.close();
+});
+ui('capture et photo envoyées coup sur coup : la seconde attend la première, le repas reste unique', async () => {
+  const srv = server(account()), again = plate('', ['Riz cuit', 220], ['Avocat', 50]); again.json.deja = true; srv.sample = { replies: [{ wait: 600, ...plate('', ['Riz cuit', 150]) }, again, { wait: 1e6 }, plate('', ['Banane', 120])] };
+  const c = await device(), p = await open(c, { srv, time: NOON }), done = n => p.waitForFunction(n => __calls.length === n && !document.querySelector('[data-stop]'), n); await p.waitForSelector('[data-a=pics]'); const two = [await capture(p, '2026:12:24 12:05:00'), await photo(p, '2026:12:24 12:36:00')];
+  for (const f of two) await p.setInputFiles('#pics', f); await p.waitForFunction(() => document.querySelectorAll('.shot').length === 2); A.equal(await p.evaluate(() => __calls.length), 1); await done(2); // une seule demande part à la fois
+  A.match(await p.evaluate(() => __calls[1].q), /déjà noté à ce repas : Riz cuit 150 g\./); A.deepEqual((await foods(p)).map(f => f.slice(0, 2)), [['Riz cuit', 220], ['Avocat', 50]]); A.equal(await p.locator('.shot').count(), 1); A.match(await txt(p, '.shot'), /pas compté deux fois/);
+  for (const f of two) await p.setInputFiles('#pics', f); await p.waitForFunction(() => document.querySelectorAll('[data-stop]').length === 2); await p.locator('[data-stop]').last().click(); await p.waitForFunction(() => /Banane 120/.test(document.querySelector('.shot').textContent)); // la première arrêtée laisse passer la seconde
+  A.equal(await p.locator('.shot').count(), 2); A.match(await txt(p, '.shot >> nth=1'), /Analyse arrêtée/); A.deepEqual((await foods(p)).map(f => f[0]), ['Riz cuit', 'Avocat', 'Banane']); A.deepEqual(p.errors, []); await c.close();
+});
+ui('photo : panne, arrêt, rechargement, la photo n’est jamais perdue', async () => {
+  const srv = server(account()); srv.sample = { replies: [{ error: 'upstream_error' }, plate('Je vois un chat, pas de repas'), { wait: 1e6 }] }; const c = await device(); let p = await open(c, { srv, time: NOON }); await p.waitForSelector('[data-a=cam]');
+  await p.setInputFiles('#cam', await photo(p)); await ready(p); A.match(await txt(p, '.shot'), /Rien de noté[\s\S]*ne répond pas pour le moment[\s\S]*Réessayer/); A.equal(await p.locator('.shot img').count(), 1); A.deepEqual(await foods(p), []);
+  await p.fill('.shot form input', 'un tajine'); await p.click('.shot form .go'); await p.waitForFunction(() => /un chat/.test(document.querySelector('.shot').textContent)); A.match(await p.evaluate(() => __calls[1].q), /Elle précise : "un tajine"/); A.deepEqual(await foods(p), []); A.equal(await p.inputValue('.shot form input'), 'un tajine');
+  await p.click('.shot form .go'); await p.waitForSelector('[data-stop]'); await p.click('[data-stop]'); A.match(await txt(p, '.shot'), /Analyse arrêtée/); await p.click('.shot form .go'); await p.waitForSelector('[data-stop]'); await p.close(); // téléphone verrouillé, page rechargée
+  srv.sample = plate('', ['Riz cuit', 200]); p = await open(c, { srv, time: DAY + 'T14:10:00' }); await p.waitForSelector('.shot img'); A.match(await txt(p, '.shot'), /Analyse interrompue/); await p.waitForTimeout(200); A.equal(await p.evaluate(() => __calls.length), 0); await p.click('.shot form .go'); await p.waitForFunction(() => /Déjeuner : 260 kcal/.test(document.querySelector('.shot h3').textContent)); A.equal(await p.evaluate(() => __calls[0].images), 1); A.deepEqual(await foods(p), [['Riz cuit', 200, DAY, 1]]); await p.close();
+  p = await open(c, { srv, time: DAY + 'T14:20:00' }); await p.waitForSelector('.shot'); await p.close(); p = await open(c, { srv, time: DAY + 'T15:20:00' }); await p.waitForSelector('[data-a=cam]'); A.equal(await p.locator('.shot').count(), 0); A.equal(await p.evaluate(() => localStorage['coach:shots']), undefined); A.deepEqual(p.errors, []); await c.close(); // carte finie : une demi-heure, puis l'image est effacée
+});
+ui('photo : fichier illisible, deux photos à la fois, tout effacer pendant l’analyse', async () => {
+  const srv = server(account()); srv.sample = { replies: [{ wait: 1200, ...plate('', ['Riz cuit', 200]) }, { wait: 100, ...plate('', ['Banane', 120]) }, { wait: 700, ...plate('', ['Pizza margherita', 300]) }] }; const c = await device(), p = await open(c, { srv, time: NOON }); await p.waitForSelector('[data-a=cam]');
+  await p.setInputFiles('#pics', file('IMG.heic', 'pas une image')); await ready(p); A.match(await txt(p, '.shot'), /Image illisible/); A.equal(await p.evaluate(() => __calls.length), 0); await p.click('.shot form .go'); A.match(await toast(p), /Écris ce que tu as mangé/); await p.click('.shot [data-shut]');
+  const pair = [await photo(p), await photo(p)]; for (const f of pair) await p.setInputFiles('#cam', f); await p.waitForFunction(() => document.querySelectorAll('.shot').length === 2); await p.waitForFunction(() => !document.querySelector('[data-stop]') && document.querySelectorAll('.shot').length === 2); A.deepEqual((await foods(p)).map(f => f[0]).sort(), ['Banane', 'Riz cuit']); A.equal(new Set(await p.locator('.shot').evaluateAll(l => l.map(e => e.id))).size, 2);
+  await p.setInputFiles('#cam', await photo(p)); await p.waitForSelector('[data-stop]'); await go(p, 'reglages'); await p.click('[data-a=wipe]'); await p.click('[data-a=wipe]'); await p.waitForTimeout(1100); A.deepEqual(await foods(p), []); A.ok(!JSON.stringify(srv.docs).includes('Pizza')); A.equal(await p.evaluate(() => localStorage['coach:shots']), undefined); A.deepEqual(p.errors, []); await c.close();
+});
+ui('photo : réponse arrivée pendant une saisie, rien n’est coupé', async () => {
+  const srv = server(account()); srv.sample = { wait: 900, ...plate('', ['Riz cuit', 200]) }; const c = await device(), p = await open(c, { srv, hash: '#repas', time: NOON }); await p.waitForSelector('#f-n'); await p.setInputFiles('#cam', await photo(p)); await p.waitForSelector('[data-stop]');
+  await p.fill('#f-n', 'sky'); await p.evaluate(() => document.activeElement.mine = 1); await p.waitForFunction(() => /Déjeuner : 260 kcal/.test(document.querySelector('.shot h3').textContent)); A.equal(await p.evaluate(() => document.activeElement.mine), 1); await p.keyboard.type('r'); A.match(await txt(p, '#sug'), /Skyr nature/); A.equal(await p.locator('.shot').count(), 1); // seule la carte a changé
+  await p.fill('#f-n', ''); await p.setInputFiles('#cam', await photo(p)); await p.waitForSelector('[data-stop]'); await go(p, 'seance'); await p.locator('[id^=kg-]').first().focus(); await p.keyboard.type('8'); await p.evaluate(() => document.activeElement.mine = 1); await p.waitForTimeout(1300); A.equal(await p.evaluate(() => document.activeElement.mine), 1); await p.keyboard.type('0'); A.equal(await p.locator('[id^=kg-]').first().inputValue(), '80');
+  A.match(await toast(p), /Noté au déjeuner/); await go(p, 'repas'); A.equal((await foods(p)).length, 2); A.deepEqual(p.errors, []); await c.close();
+});
+ui('Claude : repas écrit, bilan, pannes, appareil sans photo', async () => {
+  const srv = server(account()); srv.sample = { text: 'Bilan <b>ok</b>', replies: [plate('', ['<img src=x onerror=alert(1)>Couscous', 300, 500, 30, 60, 14], ['Yaourt nature', 125])] };
+  const c = await device(), p = await open(c, { srv, time: NOON }); await p.waitForSelector('[data-a=coach]'); await p.click('[data-a=coach]'); await p.waitForFunction(() => coach.textContent === 'Bilan <b>ok</b>'); const q = await p.evaluate(() => __calls[0]); A.match(q, /"annees_de_musculation":3/); A.ok(!/"fat":\[/.test(q));
+  await go(p, 'repas'); await p.click('#fai button'); A.match(await toast(p), /Écris ce que tu as mangé/); await p.fill('#ai-t', 'couscous et un yaourt'); await p.click('#fai button'); await ready(p); const call = await p.evaluate(() => __calls[1]); A.equal(call.images, 0); A.match(call.q, /"couscous et un yaourt"/); A.equal(await p.locator('main img').count(), 0); A.equal(await p.inputValue('#ai-t'), ''); A.match(await txt(p, '.shot'), /Déjeuner : 575 kcal/); A.equal((await foods(p)).length, 2); A.deepEqual(p.errors, []); await c.close();
+  for (const [error, seen, bar] of [['rate_limited', /réessaie plus tard/, 1], ['not_granted', /pas autorisé/, 0], ['sampling_disabled', /marche sans lui/, 0], ['images_unavailable', /images ne passent pas/, 0], ['image_rejected', /Image illisible/, 1], ['invalid_json', /aide-le avec des mots/, 1], ['refused', /n’a pas pu répondre/, 1], ['upstream_error', /ne répond pas pour le moment/, 1]]) {
+    const s2 = server(account()); s2.sample = { error }; const c = await device(), p = await open(c, { srv: s2 }); await p.waitForSelector('[data-a=cam]'); await p.setInputFiles('#cam', await photo(p, '', 400, 300)); await ready(p); A.match(await txt(p, '.shot'), seen); A.equal(await p.locator('.shot img').count(), 1); A.equal(await p.locator('[data-a=cam]').count(), bar, error); A.deepEqual(await foods(p), []); A.deepEqual(p.errors, []); await c.close(); }
+  const s3 = server(account()); s3.sample = { noimg: true, ...plate('', ['Riz cuit', 200]) }; const c3 = await device(), p3 = await open(c3, { srv: s3, hash: '#repas' }); await p3.waitForSelector('#ai-t'); await p3.waitForFunction(() => !document.querySelector('[data-a=cam]')); await p3.fill('#ai-t', 'riz'); await p3.click('#fai button'); await ready(p3); A.equal((await foods(p3)).length, 1); A.deepEqual(p3.errors, []); await c3.close();
+  const none = await device(), p4 = await open(none); await profile(p4); A.equal(await p4.locator('[data-a=cam]').count(), 0); await go(p4, 'repas'); A.equal(await p4.locator('#ai-t,[data-a=cam]').count(), 0); await none.close(); // hors de Claude : ni photo, ni estimation
 });
 
 /* ---------- Affichage ---------- */
-ui('affichage : rien ne dépasse, cibles tactiles, champs nommés, contrastes', async () => {
-  for (const [width, scheme] of [[320, 'light'], [360, 'dark'], [390, 'light'], [1100, 'dark']]) {
-    const srv = server(rich({ exclude: 'x"><b>y' })); srv.sample = { text: '', json: [] }; const c = await device({ viewport: { width, height: 740 }, colorScheme: scheme }), p = await open(c, { srv }); await p.waitForFunction(() => /^(Haut|Bas) [AB]$/.test(document.querySelector('h1').textContent));
-    for (const t of ['jour', 'seance', 'repas', 'corps', 'reglages']) {
-      await go(p, t); if (t === 'seance') { await p.locator('[data-done]').first().click(); await p.locator('[data-swap]').nth(1).click(); } await p.evaluate(() => document.querySelectorAll('details').forEach(d => d.open = true)); await p.waitForTimeout(350);
-      const bad = await p.evaluate(() => {
-        const out = [], W = document.documentElement.clientWidth; if (document.documentElement.scrollWidth > W) out.push('page large ' + document.documentElement.scrollWidth);
-        const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, rgb = s => (s.match(/[\d.]+/g) || []).map(Number);
-        const bg = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] === 1) return c.slice(0, 3); } return [255, 255, 255]; };
-        for (const e of document.querySelectorAll('main *, nav *')) {
-          const r = e.getBoundingClientRect(); if (!r.width) continue; const id = e.tagName + '#' + e.id + '.' + e.className + ' ' + (e.textContent || '').trim().slice(0, 25);
-          if ((r.right > W + 1 || r.left < -1) && !e.closest('svg')) out.push('dépasse ' + id); if (/^(BUTTON|SUMMARY)$/.test(e.tagName) && (r.height < 43.5 || r.width < 40)) out.push(`petite cible ${Math.round(r.width)}×${Math.round(r.height)} ` + id);
-          if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) { if (!e.labels?.length && !e.getAttribute('aria-label')) out.push('sans nom ' + id); if (parseFloat(getComputedStyle(e).fontSize) < 16) out.push('petit champ ' + id); }
-          if ([...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && !e.closest('svg') && !/^(OPTION|SELECT)$/.test(e.tagName)) { const a = lum(rgb(getComputedStyle(e).color)), b = lum(bg(e)), k = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (k < 4.5 && !e.disabled) out.push(`contraste ${k.toFixed(1)} ` + id); }
-        }
-        const words = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); // deux textes l'un sur l'autre
-        while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement; if (!n.textContent.trim() || e.closest('svg,select,textarea,#rest')) continue; const g = document.createRange(); g.selectNodeContents(n); for (const r of g.getClientRects()) if (r.width > 2) words.push({ r, s: n.textContent.trim().slice(0, 30) }); }
-        words.forEach((a, i) => { for (let j = i + 1; j < words.length; j++) { const b = words[j]; if (a.s !== b.s && Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 2 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 5) out.push(`chevauchement « ${a.s} » et « ${b.s} »`); } });
-        const odd = document.querySelector('main').innerText.match(/.{0,20}(NaN|undefined|null|Infinity|\[object|[^.]\.\.(?!\.)| ,|,,).{0,20}/); if (odd) out.push('texte cassé : ' + odd[0]);
-        return [...new Set(out)];
-      });
-      A.deepEqual(bad, [], `${width} ${scheme} ${t}`);
-    }
-    A.equal(await p.locator('main b >> text=y').count(), 0); A.deepEqual(p.errors, []); await c.close();
+for (const [width, scheme] of [[320, 'light'], [360, 'dark'], [390, 'light'], [1100, 'dark']]) ui(`affichage ${width} px ${scheme} : rien ne dépasse, cibles tactiles, champs nommés, contrastes`, async () => {
+  const srv = server(rich({ no: ['x"><b>y', 'Fromage blanc 0 %'] })); srv.sample = { text: '', wait: 1e6, json: [] }; const c = await device({ viewport: { width, height: 740 }, colorScheme: scheme }); let p = await open(c, { srv }); await p.waitForFunction(() => /^(Haut|Bas) [AB]$/.test(document.querySelector('h1').textContent)); const src = 'data:image/jpeg;base64,' + (await photo(p, '', 800, 600)).buffer.toString('base64');
+  await p.evaluate(([src, T]) => localStorage['coach:shots'] = JSON.stringify([{ id: 'a', t: Date.now(), done: Date.now(), d: T, m: 0, src, photo: true, fix: '', note: 'J’ai compté une cuillère à soupe d’huile d’olive, qui ne se voit pas vraiment sur la photo', ids: Object.keys(JSON.parse(localStorage['coach:d:food-2026-12'])).filter(k => k.startsWith('f0-')) }, { id: 'b', t: Date.now(), d: T, m: 1, src, photo: true, fix: '', err: 'Claude n’a pas su estimer ce repas : réessaie, ou aide-le avec des mots.' }]), [src, DAY]); await p.close();
+  p = await open(c, { srv, hash: '#repas' }); await p.waitForSelector('#shot-b'); await p.fill('#ai-t', 'Une assiette de couscous'); await p.click('#fai button'); await p.waitForSelector('[data-stop]'); A.equal(await p.locator('.shot').count(), 2); // la carte notée laisse la place à la nouvelle
+  for (const t of ['jour', 'seance', 'repas', 'corps', 'reglages']) {
+    await go(p, t); if (t === 'seance') { await p.locator('[data-done]').first().click(); await p.locator('[data-swap]').nth(1).click(); } await p.evaluate(() => document.querySelectorAll('details').forEach(d => d.open = true)); await p.waitForTimeout(350);
+    const bad = await p.evaluate(() => {
+      const out = [], W = document.documentElement.clientWidth; if (document.documentElement.scrollWidth > W) out.push('page large ' + document.documentElement.scrollWidth);
+      const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, rgb = s => (s.match(/[\d.]+/g) || []).map(Number);
+      const bg = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] === 1) return c.slice(0, 3); } return [255, 255, 255]; };
+      for (const e of document.querySelectorAll('main *, nav *')) {
+        const r = e.getBoundingClientRect(); if (!r.width) continue; const id = e.tagName + '#' + e.id + '.' + e.className + ' ' + (e.textContent || '').trim().slice(0, 25);
+        if ((r.right > W + 1 || r.left < -1) && !e.closest('svg')) out.push('dépasse ' + id); if (/^(BUTTON|SUMMARY)$/.test(e.tagName) && (r.height < 43.5 || r.width < 40)) out.push(`petite cible ${Math.round(r.width)}×${Math.round(r.height)} ` + id);
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) { if (!e.labels?.length && !e.getAttribute('aria-label')) out.push('sans nom ' + id); if (parseFloat(getComputedStyle(e).fontSize) < 16) out.push('petit champ ' + id); }
+        if ([...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && !e.closest('svg') && !/^(OPTION|SELECT)$/.test(e.tagName)) { const a = lum(rgb(getComputedStyle(e).color)), b = lum(bg(e)), k = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (k < 4.5 && !e.disabled) out.push(`contraste ${k.toFixed(1)} ` + id); }
+      }
+      const words = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); // deux textes l'un sur l'autre
+      while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement; if (!n.textContent.trim() || e.closest('svg,select,textarea,#rest')) continue; const g = document.createRange(); g.selectNodeContents(n); for (const r of g.getClientRects()) if (r.width > 2) words.push({ r, s: n.textContent.trim().slice(0, 30) }); }
+      words.forEach((a, i) => { for (let j = i + 1; j < words.length; j++) { const b = words[j]; if (a.s !== b.s && Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 2 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 5) out.push(`chevauchement « ${a.s} » et « ${b.s} »`); } });
+      const odd = document.querySelector('main').innerText.match(/.{0,20}(NaN|undefined|null|Infinity|\[object|[^.]\.\.(?!\.)| ,|,,).{0,20}/); if (odd) out.push('texte cassé : ' + odd[0]);
+      return [...new Set(out)];
+    });
+    A.deepEqual(bad, [], `${width} ${scheme} ${t}`);
   }
+  A.equal(await p.locator('main b >> text=y').count(), 0); A.deepEqual(p.errors, []); await c.close();
 });
 ui('page restée ouverte la nuit : la date suit', async () => {
   const c = await device(), p = await open(c, { time: DAY + 'T23:59:50' }); await profile(p); await go(p, 'corps'); A.equal(await p.inputValue('#b-d'), DAY); await p.clock.runFor(15000); await p.waitForFunction(() => document.getElementById('b-d').value === '2026-12-25'); await p.fill('#b-w', '80'); await p.click('#fbody .go'); A.equal((await p.evaluate(() => JSON.parse(localStorage['coach:d:body-2026-12'])))['2026-12-25'].w, 80); await c.close();
 });
 
-test.describe('interface', { concurrency: 4, skip: !chromium && 'Playwright absent' }, () => { for (const [name, fn] of list) test(name, { timeout: 60000 }, fn); });
+list.sort((a, b) => /^cinq/.test(b[0]) - /^cinq/.test(a[0])); // le plus long d'abord
+test.describe('interface', { concurrency: 6, skip: !chromium && 'Playwright absent' }, () => { for (const [name, fn] of list) test(name, { timeout: 60000 }, fn); });
