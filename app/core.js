@@ -170,8 +170,9 @@ const Core = (() => {
   }
   // La prochaine séance. Une semaine finie, on repart à Push ; une semaine coupée, on reprend où elle s'est arrêtée : aucun jour n'est sauté
   function next(lifts, today) { // lifts : la plus récente d'abord
-    const base = ['Push', 'Pull', 'Legs'], turn = n => base.indexOf(n === 'Bas' ? 'Legs' : n), lead = lifts[0]?.name; // Bas vaut Legs dans le tour : jamais deux séances de jambes de suite
-    const day = lifts[0]?.d === today ? addDays(today, 1) : today, mon = addDays(day, -((dayNum(day) + 3) % 7)); // séance du jour déjà faite : la prochaine est pour demain au plus tôt
+    const base = ['Push', 'Pull', 'Legs'], turn = n => base.indexOf(n === 'Bas' ? 'Legs' : n), lead = lifts[0]?.name, monday = d => addDays(d, -((dayNum(d) + 3) % 7)); // Bas vaut Legs dans le tour : jamais deux séances de jambes de suite
+    const one = lifts.at(-1), n = one?.name === 'Haut' ? 3 : turn(one?.name); if (n > 0 && gap(monday(one.d), one.d) >= n) lifts = lifts.concat(base.slice(0, n).reverse().map(name => ({ d: monday(one.d), name }))); // l'app commence en cours de semaine, par Legs par exemple : Push et Pull viennent d'être faits, sans elle
+    const day = lifts[0]?.d === today ? addDays(today, 1) : today, mon = monday(day); // séance du jour déjà faite : la prochaine est pour demain au plus tôt
     const week = from => lifts.filter(l => l.d >= from && l.d < addDays(from, 7)).map(l => l.name), full = w => base.every((_, i) => w.some(n => turn(n) === i)), now = week(mon), last = lifts.find(l => turn(l.name) >= 0);
     if (full(now) && !now.includes('Haut')) return 'Haut';
     if (full(now) && lead === 'Haut' && !now.includes('Bas')) return 'Bas';
@@ -345,13 +346,14 @@ const Core = (() => {
   }
   /* ---------- Photo de l'assiette, capture d'une commande ---------- */
   // Question posée à Claude. S'il reprend un nom de la liste, les calories viennent de la table de l'app : il n'estime alors que les grammes
-  // photo : une image l'accompagne, assiette ou texte. desc : repas décrit avec des mots. before et fix : première estimation et correction. had : ce qui est déjà noté à ce repas. usual : aliments habituels. plate : diamètre des assiettes
-  function plateAsk({ photo = false, desc = '', fix = '', before = [], had = [], usual = [], plate = null, meal = 'repas' } = {}) {
-    const said = JSON.stringify, grams = l => l.map(q => `${q.n} ${q.g} g`).join(' ; '), cm = plate || 26, cm2 = Math.round(cm * cm * .0785) * 10, part = Math.round(cm2 / 40) * 10, { n, g, kcal, p, c, f } = portion(known('Riz cuit'), part);
+  // photo : nombre d'images du repas, assiette ou texte. zoom : l'app peut en agrandir une zone. near : agrandissements joints à la suite. desc : repas décrit avec des mots. before, note et fix : première estimation et correction. had : ce qui est déjà noté à ce repas. usual : aliments habituels. plate : diamètre des assiettes
+  function plateAsk({ photo = 0, zoom = false, near = 0, desc = '', fix = '', before = [], note = '', had = [], usual = [], plate = null, meal = 'repas' } = {}) {
+    const said = JSON.stringify, whole = l => l.map(q => `${q.n} ${q.g} g${known(q.n) || !q.kcal ? '' : ` (${q.kcal} kcal, p ${q.p}, c ${q.c}, f ${q.f})`}`).join(' ; '), cm = plate || 26, cm2 = Math.round(cm * cm * .0785) * 10, part = Math.round(cm2 / 40) * 10, { n, g, kcal, p, c, f } = portion(known('Riz cuit'), part);
     return [
-      `${photo ? `Voici l'image d'un repas (${meal.toLowerCase()}) : soit une photo de ce qu'une personne a mangé, soit du texte, en capture ou en photo (commande en ligne, ticket, carte, recette, étiquette).` : `Une personne décrit son repas (${meal.toLowerCase()}) : ${said(desc)}.`} Dis ce qu'elle a mangé et en quelle quantité, pour son suivi de calories.`,
-      before.length ? `Tu as déjà estimé ce repas : ${grams(before)}. Elle corrige : ${said(fix)}. Sa correction fait foi : renvoie la liste complète, corrigée.` : fix && `Elle précise : ${said(fix)}.`,
-      had.length && `Elle a déjà noté à ce repas : ${grams(had)}. Si ${photo ? 'l\'image montre' : 'elle décrit'} ce même repas, mets "deja":true et renvoie le repas entier, mis à jour avec ce que tu apprends : ce qui était noté et n'apparaît plus reste dans la liste. Si c'est autre chose qui s'ajoute (un dessert, une boisson, un autre plat), mets "deja":false et ne renvoie que ce qui s'ajoute.`,
+      `${photo ? `${photo > 1 ? `Voici ${photo} images d'un même repas (${meal.toLowerCase()}). Ce qui se voit sur plusieurs ne compte qu'une fois : un aliment et son paquet, un plat et sa commande. Chacune est` : `Voici l'image d'un repas (${meal.toLowerCase()}) :`} soit une photo de ce qu'une personne a mangé, soit du texte, en capture ou en photo (commande en ligne, ticket, carte, recette, étiquette).` : `Une personne décrit son repas (${meal.toLowerCase()}) : ${said(desc)}.`} Dis ce qu'elle a mangé et en quelle quantité, pour son suivi de calories.`,
+      near > 0 && `${near > 1 ? `Les ${near} dernières images sont les agrandissements que tu as demandés` : 'La dernière image est l\'agrandissement que tu as demandé'} : lis-y ce qui est écrit.`,
+      before.length ? `Tu as déjà estimé ce repas : ${whole(before)}.${note && ` Ta note : ${said(note)}.`} Elle corrige : ${said(fix)}. Sa correction fait foi : renvoie la liste complète, corrigée.` : fix && `Elle précise : ${said(fix)}.`,
+      had.length && `Elle a déjà noté à ce repas : ${whole(had)}. Si ${photo ? 'l\'image montre' : 'elle décrit'} ce même repas, mets "deja":true et renvoie le repas entier, mis à jour avec ce que tu apprends : ce qui était noté et n'apparaît plus reste dans la liste. Si c'est autre chose qui s'ajoute (un dessert, une boisson, un autre plat), mets "deja":false et ne renvoie que ce qui s'ajoute.`,
       '\nMéthode :',
       `- Relève tout ce qui se mange ou se boit${photo ? ', même à moitié caché ou au bord de l\'image' : ''}. Laisse de côté l'eau, le café et le thé sans sucre.`,
       photo ? `- Quantité sur une photo : ce qui est servi, cuit, sans os, noyau, coquille ni emballage. Trouve l'échelle dans l'image (${plate ? `ses assiettes plates font ${plate} cm` : 'une assiette plate fait environ 26 cm'}, une fourchette 20 cm, un verre, une main, une canette), puis mesure chaque aliment. cm2 : la surface qu'il couvre vue de dessus, même si la photo est prise de biais, sans les vides (l'assiette entière fait ${cm2} cm²). d : ses grammes par cm², hauteur habituelle comprise, relevés sur des assiettes pesées : viande, poisson, tomates cerises 1,5 ; œufs 1,4 ; saucisse, fruits en morceaux 1,3 ; pommes de terre 1,1 ; riz, pâtes, semoule, autres légumes 1 ; pizza 0,8 ; feuilles de salade 0,3. Multiplie d par 1,5 dans un bol ou une assiette creuse, jamais parce qu'un tas paraît haut. g = cm2 × d, sans le ramener vers une portion habituelle : on voit facilement trop gros, et une grosse assiette reste une grosse assiette. Seuls un fruit entier, une tranche, un verre, un pot, l'huile et les sauces s'estiment directement en grammes, sans cm2 ni d.`
@@ -361,9 +363,11 @@ const Core = (() => {
       '- Compte sur une ligne à part l\'huile, le beurre ou la sauce qui se voit. Cuisson ou assaisonnement sans gras visible : 5 g d\'huile en tout. Si ça brille franchement ou si c\'est frit : 10 à 15 g. Rien pour des fruits, un laitage, un aliment cru sans sauce, ni pour un plat complet de la liste (pizza, burger, lasagnes), qui les contient déjà.',
       '- Plat mélangé (couscous, gratin, sandwich) : détaille ses composants si tu peux les estimer, sinon une seule ligne.',
       photo && '- Plat ou commande pour plusieurs personnes : compte une seule part et dis-le dans la note.',
+      photo && '- Produit emballé : la photo dit ce que c\'est, pas combien elle en a mangé. Compte le sachet individuel, la barre, le pot ou la canette qu\'on voit à part ; sinon un seul des sachets que le paquet annonce (« 6 étuis de 3 » : un étui de 3) ; sinon la portion écrite. Jamais tout un paquet prévu pour plusieurs fois. Dans la note : combien de pièces tu as comptées, et les calories d\'une seule.',
+      zoom && '- Valeurs, grammage ou nombre de pièces écrits trop petit, de biais ou à l\'envers : ne devine pas, demande à les voir en grand. Réponds alors seulement {"zoom":[{"image":1,"x":0.1,"y":0.6,"w":0.3,"h":0.1,"turn":180}]}, avec une zone serrée par texte utile, trois au plus : les valeurs, le poids avec le nombre de sachets ou de pièces. x, y, w, h : fractions de l\'image depuis son coin en haut à gauche. turn : degrés à tourner vers la droite pour remettre le texte droit (0, 90, 180 ou 270).',
       photo && '- Calories ou macros écrites (étiquette, fiche du plat) : elles font foi. Une seule ligne, au nom du produit, avec ces valeurs ramenées à ce qui a été mangé.',
       `- Noms : si l'aliment est dans cette liste, recopie son nom exact ; sinon donne un nom français court (« avec peau » ou pané : seulement si ça se voit). Liste : ${FOODS.map(f => f.n).join(' ; ')}.`,
-      usual.length && `- Ce qu'elle note d'habitude, avec ses quantités : ${grams(usual)}. Sers-t'en seulement pour trancher un doute.`,
+      usual.length && `- Ce qu'elle note d'habitude, avec ses quantités : ${whole(usual)}. Sers-t'en seulement pour trancher un doute.`,
       '\nRéponds uniquement par un objet JSON de cette forme :',
       `{${had.length ? '"deja":false,' : ''}"items":[${said({ n, ...(photo ? { cm2: part, d: 1 } : {}), g, kcal, p, c, f })}],"note":"J\'ai compté 5 g d\'huile, qui ne se voit pas."}`,
       photo && 'cm2 et d : seulement pour une photo de nourriture, pas pour du texte.',
@@ -381,7 +385,11 @@ const Core = (() => {
       const kcal = Math.round(Math.min(g * 9, sum > v('kcal') * 1.5 ? sum : v('kcal'))); // calories absentes, ou données pour 100 g : refaites avec les macros
       if (kcal > 0) items.push({ n: n[0].toUpperCase() + n.slice(1), g, kcal, p, c, f });
     }
-    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true' }; // same : ce repas était déjà noté, la liste le remplace
+    const zoom = (Array.isArray(r?.zoom) ? r.zoom : []).slice(0, 3).map(q => { // une marge autour de chaque zone : Claude vise un peu à côté
+      const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(k => clamp(num(q?.[k]) ?? -1, -1, 1)), a = w * .15 + .02, b = h * .25 + .02, x0 = Math.max(0, x - a), y0 = Math.max(0, y - b);
+      return x >= 0 && y >= 0 && w > 0 && h > 0 && x0 < 1 && y0 < 1 && { n: Math.max(0, Math.round(num(q.image) ?? 1) - 1), x: x0, y: y0, w: Math.min(1, x + w + a) - x0, h: Math.min(1, y + h + b) - y0, turn: ((Math.round((num(q.turn) ?? 0) / 90) % 4) + 4) % 4 };
+    }).filter(Boolean);
+    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true', zoom }; // same : ce repas était déjà noté, la liste le remplace. zoom : zones à montrer en grand
   }
   // Heure de prise de vue, écrite en clair au début du fichier (EXIF). Une photo de plus de trois jours, ou sans date, compte pour maintenant
   function takenAt(head, now) {

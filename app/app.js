@@ -90,7 +90,7 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
 const TABS = [['jour', 'Jour', 'M2.5 19.5l6.7-11 3.9 6.2 2.6-3.7 5.8 8.5zM17.4 3.9a1.9 1.9 0 100 3.8 1.9 1.9 0 000-3.8'], ['seance', 'Séance', 'M6.5 12h11M6.5 6v12M17.5 6v12M3.2 9v6M20.8 9v6'], ['repas', 'Repas', 'M5 3v5.5a3 3 0 006 0V3M8 3v18M17.5 21v-7.5h-3.2C14 8.5 15 4.5 17.5 3z'], ['corps', 'Corps', 'M6 3.5h12A2.5 2.5 0 0120.5 6v12a2.5 2.5 0 01-2.5 2.5H6A2.5 2.5 0 013.5 18V6A2.5 2.5 0 016 3.5zM7.5 10.5a4.6 4.6 0 019 0zM12 10.5l1.5-2.7']];
 const PAGES = { jour: ['conseils'], seance: ['go', 'programme', 'historique'], repas: ['noter', 'menu', 'cible'], corps: ['pesee', 'objectif', 'force'], reglages: ['import', 'profil', 'copie'] };
 const route = () => { const [t, s] = location.hash.slice(1).split('/'); return PAGES[t] ? [t, PAGES[t].includes(s) ? s : ''] : ['jour', '']; }, tab = () => route()[0];
-let X = null, foodDay = null, weighDay = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = true, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
+let X = null, foodDay = null, weighDay = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = 4, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
 let at = null, fix = null, was = route(), from = 'corps', after = null; // at : exercice choisi pendant la séance, sinon le premier qui n'est pas fini. fix : série notée que l'on corrige. from : onglet d'où l'on vient. after : à faire une fois la page changée
 const opened = new Set(), spot = {};
 function toast(msg, back) { const el = $('toast'); el.innerHTML = `<span>${esc(msg)}</span>${back ? '<button data-a="undo">Annuler</button>' : ''}`; undo = back || null; el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', back ? 8000 : 5000); }
@@ -351,7 +351,7 @@ const paste = (label, hint, go) => `<form id="fquick"><label>${label}<textarea i
 const measured = x => Object.keys(x.dd).filter(d => Object.keys(x.dd[d]).some(k => k !== 't' && k !== 'x')).sort();
 const rest = () => restT ? '<div id="rest"><i></i><span id="restv" role="timer"></span><button data-a="more">+30 s</button><button data-a="norest">Passer</button></div>' : '';
 const left = (t, e) => { const k = Math.round(t.kcal - e.kcal), p = Math.round(t.p - e.p); return `${ring(e.kcal / t.kcal, svg(TABS[2][2]))}<div><h2 class="num" id="kcal">${fr(Math.abs(k), 0)}<small> kcal</small></h2><p>${k < 0 ? 'au-dessus de ta cible' : p > 0 ? `et ${p} g de protéines à manger` : 'à manger encore'}</p></div>`; };
-const quick = () => `<div class="quick">${sample !== null && canImg ? `<button class="go" data-a="cam" aria-label="Photo de mon assiette">${svg(I.cam)}Photo</button><button data-a="pics" aria-label="Capture d’une commande, ou photo déjà prise">${svg(I.pic)}Capture</button>` : ''}<button data-go="repas/noter" aria-label="Écrire ou chercher ce que j’ai mangé">${svg(I.pen)}Écrire</button></div>`;
+const quick = () => `<div class="quick">${sample !== null && canImg ? `<button class="go" data-a="cam" aria-label="Photo de mon assiette">${svg(I.cam)}Photo</button><button data-a="pics" aria-label="Photos déjà prises, ou capture d’une commande">${svg(I.pic)}Album</button>` : ''}<button data-go="repas/noter" aria-label="Écrire ou chercher ce que j’ai mangé">${svg(I.pen)}Écrire</button></div>`;
 // Corps : nom, unité, précision de chaque mesure. Les trois premières ont leur bouton
 const UNIT = { w: ['Poids', 'kg', 'en moyenne sur 7 jours'], bf: ['Gras', '%', 'en moyenne sur 14 jours'], mm: ['Muscle', 'kg', 'dernière mesure'], steps: ['Pas', '', 'par jour'], sleep: ['Sommeil', 'h', 'par nuit'], rhr: ['Pouls', '', 'battements par minute, au repos'], lift: ['Muscu', 'min', 'par séance, les 7 dernières'], cardio: ['Cardio', 'min', 'par jour de cardio, les 7 derniers'] };
 function level(x, k) { // le chiffre du moment, et ce qu'il fait
@@ -396,21 +396,22 @@ const weight = g => g >= 1000 ? fr(g / 1000, 2) + ' kg' : g + ' g';
 const shopHtml = x => `<ul class="list">${shopList(x).map(q => `<li><span>${esc(q.n)}</span><small>${q.u}</small><b>${weight(q.g)}</b></li>`).join('')}</ul><button data-a="shop">Copier la liste</button>`; // poids crus
 
 /* ---------- Photo de l'assiette ou capture d'une commande : Claude reconnaît, l'app note tout de suite, tu corriges au besoin ---------- */
-// Une carte par envoi : { id, t : envoyée le, d et m : jour et repas, src : photo réduite, desc : repas écrit, photo : envoi d'une image, fix : correction, ids : aliments notés, same : ce repas était déjà noté, note, err, done, busy }
+// Une carte par envoi : { id, t : envoyée le, d et m : jour et repas, src : images réduites, desc : repas écrit, photo : envoi d'une image, fix : correction, ids : aliments notés, same : ce repas était déjà noté, note, err, done, busy }
 // Gardées dans ce navigateur le temps de servir : une photo prise ici n'est pas dans la pellicule, et l'iPhone peut recharger la page entre-temps
 const AT = ['au petit-déjeuner', 'au déjeuner', 'à la collation', 'au dîner'], asks = new Map(), line = new Map(); // asks : appels en cours, pour pouvoir les arrêter. line : fin du dernier appel de chaque repas
 let shots = (ls.json('shots') || []).map(s => s.busy ? { ...s, busy: false, err: 'Analyse interrompue.' } : s);
 const alive = s => s.busy || Date.now() - (s.done || s.t) < (s.ids ? 18e5 : 864e5); // une demi-heure une fois notée, un jour si elle attend encore
 const shotOf = id => shots.find(s => s.id === id), still = ids => (ids || []).filter(id => meals()[id]).map(id => ({ id, ...meals()[id] })), kept = s => still(s.ids); // still : ceux qui n'ont pas été effacés depuis
-const keepShots = () => { try { if (shots.length) localStorage.setItem(LS + 'shots', JSON.stringify(shots)); else ls.del('shots'); } catch {} };
+const keepShots = () => { for (const l of [shots, shots.map(s => ({ ...s, src: '' }))]) try { if (l.length) localStorage.setItem(LS + 'shots', JSON.stringify(l)); else ls.del('shots'); return; } catch {} }; // plus de place : les cartes restent, sans leurs images
+const pics = s => [].concat(s.src || []), raw = new WeakMap(); // raw : les fichiers d'origine, tant que la page reste ouverte, pour agrandir une étiquette
 if (!shots.every(alive)) { shots = shots.filter(alive); keepShots(); } // les images périmées sont effacées à l'ouverture
 function card(s) {
   const l = kept(s), t = C.total(l), when = MEAL[s.m] + (s.d === today() ? '' : ', ' + nice(s.d)), said = s.src || !s.desc ? '' : `<p class="mute">« ${esc(s.desc)} »</p>`;
-  const box = body => `<div class="shot" id="shot-${s.id}">${body}</div>`, top = (h, body) => `<div class="top">${s.src ? `<img src="${esc(s.src)}" alt="Ton image">` : ''}<div><h3>${h}</h3>${body}</div></div>`;
+  const box = body => `<div class="shot" id="shot-${s.id}">${body}</div>`, top = (h, body) => `<div class="top">${pics(s).map(u => `<img src="${esc(u)}" alt="Ton image">`).join('')}<div><h3>${h}</h3>${body}</div></div>`;
   const say = (label, hint, go) => `<form data-shot="${s.id}"><label>${label}<input id="say-${s.id}" autocomplete="off" enterkeyhint="send" placeholder="${hint}" value="${esc(s.fix)}"></label><button${s.ids ? '' : ' class="go"'}>${go}</button>${s.ids ? '' : `<button type="button" class="txt" data-shut="${s.id}">Retirer</button>`}</form>`;
-  if (s.busy) return box(`${top(s.photo ? 'Claude regarde ton image…' : 'Claude calcule…', said + '<p class="mute">Ça se note tout seul, tu peux continuer.</p>')}<button class="txt" data-stop="${s.id}">Arrêter</button>`);
+  if (s.busy) return box(`${top(s.photo ? `Claude regarde ${s.photo > 1 ? 'tes images' : 'ton image'}…` : 'Claude calcule…', said + '<p class="mute">Ça se note tout seul, tu peux continuer.</p>')}<button class="txt" data-stop="${s.id}">Arrêter</button>`);
   if (!s.ids) return box(`${top('Rien de noté', `${said}<p>${esc(s.err)}</p>`)}${say('Aide-le avec des mots', 'tajine de poulet, j’en ai mangé un tiers', 'Réessayer')}`);
-  return box(`${top(l.length ? `${when} : ${fr(t.kcal, 0)} kcal` : 'Rien de gardé', l.length ? `<p>${esc(l.map((q, i) => `${i ? q.n[0].toLowerCase() + q.n.slice(1) : q.n} ${q.g} g`).join(', '))}.</p>` : '')}
+  return box(`${top(l.length ? `${when}\u00a0: ${fr(t.kcal, 0)}\u00a0kcal` : 'Rien de gardé', l.length ? `<p>${esc(l.map((q, i) => `${i ? q.n[0].toLowerCase() + q.n.slice(1) : q.n} ${q.g}\u00a0g`).join(', '))}.</p>` : '')}
     ${s.err ? `<p><b>${esc(s.err)}</b></p>` : ''}${l.length && (s.same || s.note) ? `<p class="mute">${s.same ? 'Ce repas était déjà noté : il est mis à jour, pas compté deux fois. ' : ''}${s.note ? esc(dot(s.note)) : ''}</p>` : ''}
     <button class="go" data-shut="${s.id}">C’est bon</button>
     ${fold('fix-' + s.id, 'Corriger', `${say('Dis ce qui change', 'c’était du bœuf, j’ai laissé la moitié du riz', 'Recalculer')}${l.length ? `<ul class="list">${l.map(q => foodLine(q, 'c')).join('')}</ul>` : ''}<div class="fields"><label>Repas<select id="shm-${s.id}" data-shm="${s.id}">${opt(Object.fromEntries(MEAL.map((m, i) => [i, m])), s.m)}</select></label><label>Jour<input type="date" id="shd-${s.id}" data-shd="${s.id}" value="${s.d}" max="${today()}"></label></div>${l.length ? `<button class="txt" data-none="${s.id}">Tout retirer</button>` : ''}${s.photo ? '<p class="mute">Portions plus justes avec une photo de dessus, assiette entière.</p>' : ''}`)}`);
@@ -423,25 +424,35 @@ function paint(s, show) { // la carte d'un envoi change : la page suit, sans cou
   if (show) $('shots')?.scrollIntoView({ block: 'nearest' });
 }
 function addShot(o) { const s = { id: uid(), t: Date.now(), busy: true, fix: '', ...o }; shots = [s, ...shots.filter(q => q.busy || alive(q) && (!q.ids || $('say-' + q.id)?.value))]; keepShots(); paint(s, true); return s; }
-async function shrink(f) { // JPEG à la taille que Claude lit : 1 568 points de côté et 1,2 million en tout au plus. Une capture haute garde ainsi un texte net
-  const u = URL.createObjectURL(f), i = new Image(), c = document.createElement('canvas');
-  try { await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = u; }); const w = i.naturalWidth, h = i.naturalHeight, k = Math.min(1, 1568 / Math.max(w, h), Math.sqrt(12e5 / (w * h))), g = c.getContext('2d'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .85); }
-  finally { URL.revokeObjectURL(u); }
+async function shrink(f, z = { x: 0, y: 0, w: 1, h: 1, turn: 0 }) { // JPEG à la taille que Claude lit : 1 568 points de côté et 1,2 million en tout au plus. Une capture haute garde ainsi un texte net. z : seulement cette zone, remise droite
+  const u = URL.createObjectURL(f), i = new Image(), c = document.createElement('canvas'), px = v => Math.max(1, Math.round(v));
+  try {
+    await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = u; }); const W = i.naturalWidth, H = i.naturalHeight, w = W * z.w, h = H * z.h, k = Math.min(z.w < 1 || z.h < 1 ? 3 : 1, 1568 / Math.max(w, h), Math.sqrt(12e5 / (w * h))), a = px(w * k), b = px(h * k), side = z.turn % 2, g = c.getContext('2d');
+    c.width = side ? b : a; c.height = side ? a : b; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.translate(c.width / 2, c.height / 2); g.rotate(z.turn * Math.PI / 2); g.translate(-a / 2, -b / 2);
+    g.drawImage(i, -a * z.x / z.w, -b * z.y / z.h, a / z.w, b / z.h); return c.toDataURL('image/jpeg', .85); // image entière, le cadre coupe le reste : Safari se trompe de zone dans une photo que l'iPhone a rangée couchée
+  } finally { URL.revokeObjectURL(u); }
 }
-async function snap(f) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner
-  const now = Date.now(), past = tab() === 'repas' ? foodDay : null; let at = now; try { at = C.takenAt(new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()), now); } catch {}
-  const s = addShot({ photo: true, d: past || C.dayOf(at), m: slotOf({ at }) });
-  try { s.src = await shrink(f); } catch { s.busy = false; s.err = AIERR.image_rejected; }
-  if (s.busy && shots.includes(s)) ask(s); else { keepShots(); paint(s); } // illisible, ou arrêtée entre-temps
+async function snap(files) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner. Plusieurs images du même repas partent ensemble, une sans date suit les autres
+  const now = Date.now(), past = tab() === 'repas' ? foodDay : null, sets = [];
+  const at = await Promise.all(files.map(async f => { try { return C.takenAt(new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()), now); } catch { return now; } })), other = at.find(t => t !== now) ?? now;
+  files.map((f, i) => ({ f, t: at[i] === now ? other : at[i] })).sort((a, b) => a.t - b.t).forEach(({ f, t }) => { const d = past || C.dayOf(t), m = slotOf({ at: t }), q = sets.at(-1); if (q && q.d === d && q.m === m && q.l.length < canImg) q.l.push(f); else sets.push({ d, m, l: [f] }); });
+  for (const q of sets) q.s = addShot({ photo: q.l.length, d: q.d, m: q.m });
+  for (const { s, l } of sets) { // une image à la fois : le téléphone n'a pas la mémoire d'en ouvrir plusieurs
+    const src = [], ok = []; for (const f of l) try { src.push(await shrink(f)); ok.push(f); } catch {}
+    if (src.length) { s.src = src; raw.set(s, ok); } else { s.busy = false; s.err = AIERR.image_rejected; }
+    if (s.busy && shots.includes(s)) ask(s); else { keepShots(); paint(s); } // illisible, ou arrêtée entre-temps
+  }
 }
 async function ask(s) { // une demande à la fois par repas : la suivante sait ainsi ce qui vient d'être noté, et ne le compte pas deux fois
   const ctl = new AbortController(), key = s.d + ' ' + s.m, prev = line.get(key); let end, r, had = []; line.set(key, new Promise(ok => end = ok)); ctl.signal.addEventListener('abort', () => end());
   asks.get(s.id)?.abort(); asks.set(s.id, ctl); s.busy = true; s.err = ''; keepShots(); paint(s);
   try {
     await asking; if (!sample) throw { code: 'sampling_disabled' }; await prev; if (ctl.signal.aborted) throw { code: 'cancelled' };
-    const photo = !!s.src && canImg, l = kept(s); if (!l.length) had = mealsOf(s.d).filter(q => slotOf(q) === s.m);
-    const q = C.plateAsk({ photo, desc: s.desc || s.fix, fix: s.fix, before: l, had, meal: MEAL[s.m], plate: profile()?.plate, usual: latest().filter(q => q.g > 0 && ![...l, ...had].some(k => k.n === q.n)).slice(0, 25) });
-    r = C.plateRead(await sample.json(q, { signal: ctl.signal, ...(photo ? { images: [new Blob([Uint8Array.from(atob(s.src.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' })] } : {}) }));
+    const src = pics(s).slice(0, canImg), photo = src.length, l = kept(s); if (!l.length) had = mealsOf(s.d).filter(q => slotOf(q) === s.m);
+    const files = raw.get(s) || [], o = { photo, zoom: !!files.length && photo < canImg, desc: s.desc || s.fix, fix: s.fix, before: l, note: l.length ? s.note : '', had, meal: MEAL[s.m], plate: profile()?.plate, usual: latest().filter(q => q.g > 0 && ![...l, ...had].some(k => k.n === q.n)).slice(0, 25) };
+    const send = async (o, l) => C.plateRead(await sample.json(C.plateAsk(o), { signal: ctl.signal, ...(photo ? { images: l.map(u => new Blob([Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' })) } : {}) }));
+    r = await send(o, src);
+    if (o.zoom && r.zoom.length && !r.items.length) { const near = []; for (const z of r.zoom.slice(0, canImg - photo)) try { near.push(await shrink(files[z.n] || files[0], z)); } catch {} r = await send({ ...o, zoom: false, near: near.length }, [...src, ...near]); } // étiquette trop petite : Claude la revoit en grand, une seule fois
   } catch (e) { if (asks.get(s.id) === ctl) s.err = aiError(e); }
   try {
     if (asks.get(s.id) !== ctl) return; // arrêté, effacé ou relancé entre-temps
@@ -551,7 +562,7 @@ const AIERR = {
   images_unavailable: 'Les images ne passent pas ici : décris le repas avec des mots.', image_rejected: 'Image illisible : essaie avec une autre.',
   invalid_json: 'Claude n’a pas su estimer ce repas : réessaie, ou aide-le avec des mots.', refused: 'Claude n’a pas répondu à cette demande : réessaie.', empty_completion: 'Claude n’a pas répondu à cette demande : réessaie.'
 };
-function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = false; return AIERR[e?.code] || (sample ? 'Claude ne répond pas pour le moment : vérifie ta connexion, puis réessaie.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
+function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = 0; return AIERR[e?.code] || (sample ? 'Claude ne répond pas pour le moment : vérifie ta connexion, puis réessaie.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
 const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('Copie refusée par le navigateur'); } };
 const pick = id => { const e = $(id); e.value = ''; e.click(); }; // ouvre l'appareil photo ou la photothèque
 const ACT = {
@@ -663,7 +674,7 @@ document.addEventListener('change', e => {
   if (D.fg) { const q = meals()[D.fg], g = C.num(el.value); if (q && g > 0 && g < 5000) relog({ id: D.fg, ...scaled(q, g) }); now(); }
   if (D.shm) { const s = shotOf(D.shm); moveShot(s, s.d, +el.value); now(); }
   if (D.shd) { const s = shotOf(D.shd); if (el.value && el.value <= today()) moveShot(s, el.value, s.m); now(); }
-  if ((el.id === 'cam' || el.id === 'pics') && el.files[0]) snap(el.files[0]);
+  if ((el.id === 'cam' || el.id === 'pics') && el.files[0]) snap([...el.files]);
   if (el.id === 'file' && el.files[0]) importFile(el.files[0]);
 });
 document.addEventListener('submit', async e => {
@@ -709,7 +720,7 @@ document.addEventListener('submit', async e => {
   }
   if (f === 'fai') { const desc = v('ai-t').trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); e.target.reset(); document.activeElement?.blur(); const day = { ...placed(desc, fday(), nowSlot()), desc }; goTo('repas', () => ask(addShot(day))); }
   const s = e.target.dataset.shot && shotOf(e.target.dataset.shot);
-  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Écris ce qui change'); if (!s.ids) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (s.src && canImg || s.desc || t) ask(s); else toast('Écris ce que tu as mangé'); }
+  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Écris ce qui change'); if (!s.ids) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (pics(s).length && canImg || s.desc || t) ask(s); else toast('Écris ce que tu as mangé'); }
 });
 addEventListener('hashchange', () => { // d'une page à son onglet : le jour choisi reste, et on retrouve sa place
   const old = was, then = after; was = route(); after = food = fix = weighDay = null; if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
@@ -723,7 +734,7 @@ const keep = () => ({ foodDay, weighDay, metric, food, at, fields: typed('input,
 const boot = d => { if (d?.fields) { ({ foodDay = null, weighDay = null, metric, food = null, at = null } = d); if (!UNIT[metric]) metric = 'w'; render(); refill(d.fields); sumFood(); } }; // nouvelle version de la page : remet l'écran et la saisie en cours
 loading = !!window.claude?.use && !profile(); render();
 const hot = window.claude?.hot; hot?.snapshot?.(keep); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
-const asking = window.claude?.use ? claude.use('sample').then(async s => { sample = s || null; canImg = !!(await s?.limits().catch(() => null))?.images; }).catch(() => { sample = null; }).then(() => soft()) : null;
+const asking = window.claude?.use ? claude.use('sample').then(async s => { sample = s || null; const q = (await s?.limits().catch(() => null))?.images; canImg = q ? C.clamp(q.maxCount || 1, 1, 4) : 0; }).catch(() => { sample = null; }).then(() => soft()) : null;
 const ready = () => { if (!(synced || solo) || !autoProfile()) return false; toast('Programme créé avec tes données : Push, Pull, Legs, Haut, en salle. À changer dans « Réglages » si besoin'); return true; };
 if (solo && ready()) render();
 if (window.claude?.use) {
