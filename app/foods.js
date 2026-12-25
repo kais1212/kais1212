@@ -27,7 +27,7 @@ Maquereau cuit|240|24|0|16|X|
 Crevettes cuites|99|23|0.3|0.6|P|r
 Surimi|100|8|13|2|X||16:bâtonnet:bâtonnets
 Œufs|143|12.6|0.7|9.9|P|d|50:œuf:œufs:!
-Blanc d’œuf|48|10.5|0.8|0.2|X|
+Blanc d’œuf|48|10.5|0.8|0.2|X||33:blanc:blancs|sans jaune
 Omelette|155|10.8|0.8|12|X|
 Tofu ferme|140|15|2|8|X|
 Tempeh|190|19|9|11|X|

@@ -227,7 +227,7 @@ test('recherche d’aliments', () => {
   A.equal(new Set(C.FOODS.map(f => C.norm(f.n))).size, C.FOODS.length); // pas de doublon
   for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (C.booze(f.n) ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
 });
-test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); });
+test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); A.equal(C.units('Blanc d’œuf', 66), '2 blancs'); });
 test('menus : proches de la cible, aliments retirés respectés, ni porc ni alcool', () => {
   for (const kcal of [1700, 2200, 2800, 3500]) for (const pr of [{}, { whey: true }, { no: ['Skyr nature', 'Œufs', 'Riz cuit', 'Thon au naturel'] }, { no: C.FOODS.filter(f => f.tag.includes('l')).map(f => f.n) }]) for (let day = 0; day < 24; day++) {
     const p = 165, f = Math.round(kcal * .27 / 9), t = { kcal, p, f, c: Math.round((kcal - p * 4 - f * 9) / 4) }, m = C.menu(t, pr, day), k = C.total(m.map(x => x.total)), all = m.flatMap(x => x.items.map(i => i.n)), id = `${kcal} ${JSON.stringify(pr).slice(0, 40)} jour ${day}`;
