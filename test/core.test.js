@@ -241,6 +241,12 @@ test('menus : ce qui reste de la journée, et la liste de courses', () => {
 });
 
 /* ---------- Photo de l'assiette, capture d'une commande ---------- */
+test('calories données : celles qu’il écrit passent avant celles de la liste', () => {
+  for (const photo of [0, 1]) { const a = C.plateAsk({ desc: 'x', photo }); A.match(a, /données par elle : elles font foi/); A.match(a, /ajoute « \(tes chiffres\) »/); A.equal(/étiquette, fiche du plat/.test(a), !!photo); }
+  const q = { g: 80, kcal: 300, p: 9, c: 50, f: 7 }, [mine, list] = C.plateRead({ items: [{ n: 'Biscuits secs (tes chiffres)', ...q }, { n: 'Biscuits secs', ...q }] }).items;
+  A.deepEqual(mine, { n: 'Biscuits secs (tes chiffres)', ...q }); A.deepEqual(list, C.portion(C.known('Biscuits secs'), 80)); // sous le nom de la liste, ses valeurs reviennent : d'où l'ajout
+  A.match(C.plateAsk({ desc: 'x', usual: [mine] }), /Biscuits secs \(tes chiffres\) 80 g \(300 kcal, p 9, c 50, f 7\)/); // et la fois d'après, Claude les a sous les yeux
+});
 test('photo : la demande dit ce qu’il faut, et rien d’inutile', () => {
   const a = C.plateAsk({ photo: true, meal: 'Déjeuner', plate: 28, usual: [{ n: 'Poêlée maison', g: 250 }] });
   A.match(a, /l'image d'un repas \(déjeuner\)/); A.match(a, /commande en ligne, ticket/); A.match(a, /assiettes plates font 28 cm/); A.match(a, /Poêlée maison 250 g/); A.match(a, /l'image ne dit pas ce qu'elle a mangé/); for (const f of C.FOODS) A.ok(a.includes(f.n), f.n); A.ok(a.length < 7000, a.length); A.ok(!/zoom|agrandiss/.test(a)); A.match(a, /Produit emballé.*un seul des sachets/);
