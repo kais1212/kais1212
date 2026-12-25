@@ -301,12 +301,6 @@ test('photo : la réponse est contrôlée, les valeurs de la table priment', () 
   A.deepEqual(C.plateRead([{ n: 'Banane', g: 120 }]).items, [C.portion(C.known('Banane'), 120)]); A.deepEqual(C.plateRead({ items: [], note: '  Un chat,\n pas de repas. ' }), { items: [], note: 'Un chat, pas de repas.', same: false, zoom: [], weigh: false });
   for (const bad of [null, undefined, 3, 'texte', {}, { items: 'x' }, { items: { a: 1 } }, { items: [{ n: { a: 1 }, g: 100, kcal: 50 }], note: { a: 1 } }, { note: ['x'] }]) A.deepEqual(C.plateRead(bad), { items: [], note: '', same: false, zoom: [], weigh: false }); A.deepEqual([true, 'true', 1, false].map(deja => C.plateRead({ deja, items: [] }).same), [true, true, false, false]); A.equal(C.plateRead({ note: 'y'.repeat(900) }).note.length, 240);
 });
-test('tapis : dix minutes à chaque séance, incliné seulement quand les jambes sont fraîches', () => {
-  for (const s of C.program(P, 'seche', T).sessions) {
-    const legs = s.ex.some(e => /Quadriceps|Ischios/.test(e.g)), r = C.tread(s); A.equal(r.min, 10); A.equal(r.inc, legs ? 0 : 1, s.name); A.match(r.why, legs ? /à plat : tes jambes viennent/ : /incliné : tes jambes n’ont pas/);
-    for (const [o, why] of [[{ deload: true }, /décharge/], [{ light: true }, /petite forme/], [{ pulse: { by: 10 } }, /pouls/]]) { const e = C.tread(s, o); A.equal(e.inc, 0); A.match(e.why, why); }
-  }
-});
 test('pas et cardio : sans nouvel import, les derniers jours connus restent la référence', () => {
   const d = {}, end = '2026-11-09'; for (let i = 0; i < 40; i++) d[C.addDays(end, -i)] = { w: 90, bf: 25, steps: 8500 + i % 2 * 1000, sleep: 7, rhr: 60, ...(i % 2 ? { cardio: 20 } : {}) };
   const now = C.stats(d, end), t = C.targets(P, now, {}, end); A.equal(now.steps, 9000); A.equal(now.cardio, 10); A.equal(now.sd, end);

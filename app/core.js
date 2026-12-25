@@ -252,11 +252,6 @@ const Core = (() => {
     const same = body && !kg ? '' : 'Même charge, '; // sans lest, il n'y a pas de charge à garder
     return { kg, reps: fit(next), why: next > low ? (same ? same + 'au' : 'Au') + ' moins une répétition de plus' : (same || 'Mêmes répétitions, ') + `en gardant ${reps(rir)} en réserve` };
   }
-  // Fin de séance : le tapis, incliné seulement quand les jambes sont fraîches et que rien ne demande de lever le pied
-  function tread(s, o = {}) {
-    const legs = s.ex.some(e => LEGS.includes(e.g)), easy = o.deload ? 'c’est la semaine de décharge' : o.light ? 'tu es en petite forme' : o.pulse ? 'ton pouls au repos est haut en ce moment' : '';
-    return { min: RUN, inc: legs || easy ? 0 : 1, why: easy ? `À plat et sans forcer : ${easy}` : legs ? 'Plutôt à plat : tes jambes viennent de travailler' : 'Plutôt incliné : tes jambes n’ont pas travaillé' };
-  }
   function warmup(ex, kg) { // séries de montée avant les exercices lourds
     if (!(kg >= ({ b: 40, m: 40, d: 14 }[ex.kind] || Infinity))) return [];
     const out = [], bar = ex.kind === 'b';
@@ -431,6 +426,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
