@@ -156,7 +156,7 @@ const Core = (() => {
     rdl: ['Ischios et fessiers', '', 6, 10, 150, [['Soulevé de terre roumain barre', 's', 'b'], ['Soulevé de terre roumain haltères', 'sh', 'd'], ['Soulevé de terre une jambe', 'hc', 'c']]],
     fes: ['Ischios et fessiers', '', 8, 12, 120, [['Hip thrust barre', 's', 'b'], ['Hip thrust machine', 's', 'm'], ['Hip thrust haltère', 'sh', 'd'], ['Pont fessier une jambe', 'hc', 'c']]],
     isc: ['Ischios et fessiers', '', 10, 15, 75, [['Leg curl assis', 's', 'm'], ['Leg curl allongé', 's', 'm'], ['Leg curl haltère', 'h', 'd'], ['Leg curl glissé au sol', 'hc', 'c']]],
-    mol: ['Mollets', '', 10, 20, 60, [['Mollets debout machine', 's', 'm'], ['Mollets à la presse', 's', 'm'], ['Mollets haltère', 'sh', 'd'], ['Mollets une jambe', 'c', 'c']]],
+    mol: ['Mollets', '', 10, 20, 60, [['Mollets assis machine', 's', 'm'], ['Mollets debout machine', 's', 'm'], ['Mollets à la presse', 's', 'm'], ['Mollets haltère', 'sh', 'd'], ['Mollets une jambe', 'c', 'c']]],
     abd: ['Abdominaux', '', 10, 20, 60, [['Crunch poulie', 's', 'm'], ['Relevés de jambes', 'shc', 'c'], ['Roulette', 'shc', 'c']]]
   };
   // Sa répartition : Push, Pull, Legs, Haut le quatrième jour de la semaine, et Bas s'il y en a un cinquième.

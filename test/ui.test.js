@@ -464,7 +464,7 @@ ui('après minuit : repas et saisies restent avec la soirée, jusqu’à 4 h', a
   await p.setInputFiles('#pics', await photo(p)); await ready(p); A.match(await txt(p, '.shot h3'), /^Dîner : \d+ kcal/); // sans date : maintenant, donc la soirée du 24
   await p.setInputFiles('#pics', await photo(p, '2026:12:25 00:20:00')); await p.waitForFunction(() => __calls.length === 2 && !document.querySelector('[data-stop]')); A.match(await p.evaluate(() => __calls[1].q), /déjà noté à ce repas : Burger 250 g/); A.deepEqual(await rows(), [['Burger', DAY, 3], ['Burger', DAY, 3], ['Riz cuit', DAY, 1]]);
   await go(p, 'repas'); A.equal(await p.inputValue('#fday'), DAY); A.equal(await txt(p, 'h1'), 'Aujourd’hui'); await go(p, 'corps/pesee'); A.equal(await p.inputValue('#b-d'), DAY); for (const t of PAGES) { await go(p, t); A.ok(!/90\s*kg/.test(await txt(p, 'main')), t); } A.deepEqual(p.errors, []);
-  await p.clock.fastForward(8 * 36e5); await go(p, 'repas'); A.equal(await p.inputValue('#fday'), '2026-12-25'); await p.setInputFiles('#pics', await photo(p, '2026:12:25 00:20:00')); await p.waitForFunction(() => /Dîner, jeu\. 24 déc\.\s: \d/.test(document.querySelector('.shot h3').textContent)); // envoyée au réveil
+  await p.clock.fastForward(8 * 36e5); await go(p, 'repas'); A.equal(await p.inputValue('#fday'), '2026-12-25'); await p.setInputFiles('#pics', await photo(p, '2026:12:25 00:20:00')); await p.waitForFunction(() => /Dîner, jeu\. 24 déc\.\s: \d/.test(document.querySelector('.shot h3')?.textContent)); // envoyée au réveil
   A.deepEqual(p.errors, []); await c.close();
 });
 ui('capture d’une commande, puis photo du même repas : lue en grand, mise à jour, jamais comptée deux fois', async () => {
