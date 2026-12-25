@@ -457,12 +457,13 @@ async function shrink(f, z = { x: 0, y: 0, w: 1, h: 1, turn: 0 }) { // JPEG à l
     g.drawImage(i, -a * z.x / z.w, -b * z.y / z.h, a / z.w, b / z.h); return c.toDataURL('image/jpeg', .85); // image entière, le cadre coupe le reste : Safari se trompe de zone dans une photo que l'iPhone a rangée couchée
   } finally { URL.revokeObjectURL(u); }
 }
-async function snap(files, weigh) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner. Plusieurs images du même repas partent ensemble, une sans date suit les autres. À moins d'une heure et demie l'une de l'autre, c'est le même repas : le déjeuner ou le dîner, pas ce qui le touche
+async function snap(files, weigh) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner. Plusieurs images du même repas partent ensemble, une sans date suit les autres. À moins d'une heure et demie l'une de l'autre, c'est le même repas : le déjeuner ou le dîner, pas ce qui le touche. Une capture dit quand elle a été faite, pas quand il a mangé : elle va avec la photo la plus proche
   const now = Date.now(), past = tab() === 'repas' ? foodDay : null, sets = [];
-  const at = await Promise.all(files.map(async f => { try { return C.takenAt(new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()), now, weigh ? 730 : 3); } catch { return now; } })), other = at.find(t => t !== now) ?? now;
+  const caps = new Set(), at = await Promise.all(files.map(async f => { try { const s = new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()); if (f.type === 'image/png' || /Screenshot/.test(s)) caps.add(f); return C.takenAt(s, now, weigh ? 730 : 3); } catch { return now; } })), other = at.find(t => t !== now) ?? now;
   files.map((f, i) => ({ f, t: at[i] === now ? other : at[i] })).sort((a, b) => a.t - b.t).forEach(({ f, t }) => {
     const d = past || C.dayOf(t), m = slotOf({ at: t }), q = sets.at(-1); if (q && q.d === d && q.l.length < canImg && (q.m === m || t - q.at < 54e5)) { q.l.push(f); q.at = t; if (m % 2) q.m = m; } else sets.push({ d, m, at: t, l: [f] });
   });
+  const seen = q => q.l.some(f => !caps.has(f)); if (!weigh) for (const q of sets.filter(q => !seen(q))) { const [to] = sets.filter(seen).sort((a, b) => Math.abs(a.at - q.at) - Math.abs(b.at - q.at)); if (to && to.l.length + q.l.length <= canImg) { to.l.push(...q.l); sets.splice(sets.indexOf(q), 1); } }
   for (const q of sets) q.s = addShot({ photo: q.l.length, d: q.d, m: q.m, at: q.at, ...(weigh && { weigh: 1 }) });
   for (const { s, l } of sets) { // une image à la fois : le téléphone n'a pas la mémoire d'en ouvrir plusieurs
     const src = [], ok = []; for (const f of l) try { src.push(await shrink(f)); ok.push(f); } catch {}
@@ -490,7 +491,7 @@ async function ask(s, again) { // une demande à la fois par repas, et pour des 
     const files = raw.get(s) || [], o = { photo, zoom: !!files.length && photo < canImg, desc: s.desc || s.fix, fix: anew ? told(s).join(' ; ') : s.fix, before: l, note: l.length ? s.note : '', had, meal: MEAL[s.m], plate: profile()?.plate, usual: latest().filter(q => q.g > 0 && ![...own, ...had].some(k => k.n === q.n)).slice(0, 25) };
     if (!s.weigh) r = await send(o, src);
     if (r && o.zoom && r.zoom.length && !r.items.length) { const near = []; for (const z of r.zoom.slice(0, canImg - photo)) try { near.push(await shrink(files[z.n] || files[0], z)); } catch {} r = await send({ ...o, zoom: false, near: near.length }, [...src, ...near]); } // étiquette trop petite : Claude la revoit en grand, une seule fois
-    if (r?.weigh && !r.items.length) s.weigh = 1; if (s.weigh) r = C.weighRead(await say(C.weighAsk(s.d), src), s.d, today()); // une pesée envoyée avec le bouton des repas est relue comme telle
+    if (r?.weigh && !r.items.length && !s.ids) s.weigh = 1; if (s.weigh) r = C.weighRead(await say(C.weighAsk(s.d), src), s.d, today()); // une pesée envoyée avec le bouton des repas est relue comme telle. Ajoutée à un repas déjà noté, elle a sa propre carte
   } catch (e) { if (asks.get(s.id) === ctl) { const m = aiError(e); s.err = s.weigh && WEIGHERR[e?.code] || m; } r = null; }
   try {
     if (asks.get(s.id) !== ctl) return; // arrêté, effacé ou relancé entre-temps
