@@ -211,10 +211,13 @@ test('recherche d’aliments', () => {
   const first = (q, own) => C.search(q, own)[0]?.n;
   A.equal(first('riz'), 'Riz cuit'); A.equal(first('oeuf'), 'Œufs'); A.equal(first('huile d\'olive'), 'Huile d’olive'); A.equal(first('POULET'), 'Blanc de poulet cuit');
   A.equal(first('pomme'), 'Pomme'); A.match(first('cous'), /couscous/i); A.ok(!C.search('oeufs').some(f => /Bœuf/.test(f.n))); A.equal(first('café'), 'Café ou thé sans sucre'); A.equal(first('the'), 'Thé à la menthe sucré'); A.deepEqual(C.search(''), []); A.deepEqual(C.search('zzz'), []);
-  for (const [n, ...l] of [['Café ou thé sans sucre', 'capsule', 'capsules de cafés', 'un expresso'], ['Sucre', 'sucre brun', 'cassonade', 'cuillère de sucre roux'], ['Whey, protéine en poudre', 'shaker', 'shaker de protéine'], ['Créatine', 'creatine', 'shaker de créatine']]) for (const q of l) A.equal(first(q), n, q); // dits avec d'autres mots
+  for (const [n, ...l] of [['Café ou thé sans sucre', 'capsule', 'capsules de cafés', 'un expresso'], ['Sucre', 'sucre brun', 'cassonade', 'cuillère de sucre roux'], ['Whey, protéine en poudre', 'shaker', 'shaker de protéine'], ['Créatine', 'creatine', 'shaker de créatine'], ['Bière 24 cl', 'bière', 'biere 24cl', 'une bière de 25 cl', 'bière pression'], ['Bière 33 cl', 'bière 33cl', 'biere 33 cl', 'canette 33'], ['Vin', 'vin', 'verre de vin rouge', 'champagne'], ['Pastis', 'pastis', 'un verre de pastis', 'ricard']]) for (const q of l) A.equal(first(q), n, q); // dits avec d'autres mots
+  const names = C.search('alcool').map(f => f.n), kc = (n, g) => C.portion(C.known(n), g).kcal; A.deepEqual(names, ['Bière 24 cl', 'Bière 33 cl', 'Vin', 'Pastis', 'Whisky, rhum, vodka ou gin']);
+  A.deepEqual([kc('Bière 24 cl', 240), kc('Bière 33 cl', 330), kc('Vin', 125), kc('Pastis', 20)], [101, 139, 105, 54]); A.equal(C.units('Bière 33 cl', 660), '2 bières'); A.equal(C.units('Pastis', 40), '2 doses de 2 cl');
+  A.deepEqual(C.FOODS.filter(f => C.booze(f.n)).map(f => f.n), names); for (const n of ['Vinaigrette', 'Vinaigre', 'Coq au vin', 'Kiri', 'Gingembre', 'Cocktail de crevettes']) A.ok(!C.booze(n), n); for (const n of ['Vin rouge', 'bières', 'Biere blonde', 'Mojito']) A.ok(C.booze(n), n); // l'alcool, et rien d'autre
   A.equal(first('mloukhia', [{ n: 'Mloukhia', kcal: 180 }]), 'Mloukhia');
   A.equal(new Set(C.FOODS.map(f => C.norm(f.n))).size, C.FOODS.length); // pas de doublon
-  for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (/^(Bière|Vin)/.test(f.n) ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
+  for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (C.booze(f.n) ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
 });
 test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); });
 test('menus : proches de la cible, aliments retirés respectés, ni porc ni alcool', () => {

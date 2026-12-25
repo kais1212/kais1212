@@ -10,9 +10,9 @@ const nice = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 
 const dot = s => s.endsWith('.') ? s : s + '.'; // « 24 déc. » porte déjà son point, « 24 mai » non
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const clone = o => JSON.parse(JSON.stringify(o));
-const GOAL = { seche: 'Perte de poids', maintien: 'Maintien', masse: 'Prise de masse' };
+const GOAL = { seche: 'Perte de poids', maintien: 'Maintien', masse: 'Prise de masse' }, AIM = { seche: 'Cible pour perdre du poids', maintien: 'Cible pour garder ton poids', masse: 'Cible pour prendre du poids' };
 const month = d => { const n = +d.slice(8), t = new Date(d + 'T12:00'); return (n < 11 ? 'début ' : n < 21 ? 'mi-' : 'fin ') + t.toLocaleDateString('fr-FR', { month: 'long', ...(C.gap(today(), d) > 300 ? { year: 'numeric' } : {}) }); }; // une date lointaine n'est jamais au jour près
-const MEAL = C.MEALS.map(m => m[0]), SIP = 50; // jusqu'à 50 kcal, un café ou de la créatine : pas encore un repas
+const MEAL = C.MEALS.map(m => m[0]), SIP = 50; // jusqu'à 50 kcal, un café ou de la créatine : pas encore un repas. L'alcool non plus, quelles que soient ses calories
 
 /* ---------- Stockage : documents { items: { id: { …, t } } }. Le plus récent gagne, élément par élément ---------- */
 // Un document par mois pour les mesures (body-), les repas (food-) et les séances (lift-), plus profile et ui (séance en cours, choix d'écran).
@@ -98,7 +98,7 @@ const goTo = (to, then) => { if (location.hash === '#' + to) { render(true); the
 
 function ctx() {
   const me = profile(), T = today(), dd = days(), L = lifts(), st = once('st' + T, () => C.stats(dd, T)), intake = once('intake', () => {
-    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: [0, 0, 0, 0] }); q.kcal += m.kcal; q.p += m.p || 0; q.s[slotOf(m)] += m.kcal; }
+    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: [0, 0, 0, 0] }); q.kcal += m.kcal; q.p += m.p || 0; if (!C.booze(m.n)) q.s[slotOf(m)] += m.kcal; }
     for (const d in o) o[d] = { kcal: o[d].kcal, p: Math.round(o[d].p), n: o[d].s.filter(k => k > SIP).length }; return o;
   });
   if (!me) return { T, dd, st, intake, L };
@@ -281,8 +281,8 @@ const V = {
     return `<header><div class="row between"><h1>${now ? 'Aujourd’hui' : cap(nice(d))}</h1><label class="pick">Autre jour<input type="date" id="fday" aria-label="Jour affiché" value="${d}" max="${x.T}"></label></div></header>
       <section>${dial(e.kcal / x.t.kcal, `<b class="num" id="kcal">${fr(now ? Math.abs(more) : e.kcal, 0)}</b><small>${!now ? 'kcal' : more < 0 ? 'kcal en trop' : 'kcal restantes'}</small>`)}
       ${macros(e, x.t)}${quick()}<div id="shots">${cards()}</div>
-      <div class="rows">${MEAL.map((name, i) => { const l = slots[i], q = idea.find(q => q.i === i), y = !l.length && before.some(q => slotOf(q) === i); return fold('m-' + i, name, (l.length ? `<ul class="list">${l.map(q => foodLine(q)).join('')}</ul>${q ? '<p class="mute">Une idée avec ça\u00a0:</p>' : ''}` : q ? '' : '<p class="mute">Rien de noté.</p>') + (q ? dish(q, true) : '') + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : q ? 'J’ai mangé autre chose' : 'Noter ce repas'}</button>` + (y || q ? `<div class="row">${y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}${q ? `<button class="txt" data-shift="${i}">Autre idée</button>` : ''}</div>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : q ? 'une idée' : '–', I.meal[i]); }).join('')}</div>
-      <div class="rows">${link('repas/menu', 'Menu de demain et courses')}${link('repas/cible', 'Ma cible', `${fr(x.t.kcal, 0)} kcal`)}</div></section>`;
+      <div class="rows">${MEAL.map((name, i) => { const l = slots[i], q = idea.find(q => q.i === i), y = !l.length && before.some(q => slotOf(q) === i); return fold('m-' + i, name, (l.length ? `<ul class="list">${l.map(q => foodLine(q)).join('')}</ul>${q ? '<p class="mute">Une idée avec ça\u00a0:</p>' : ''}` : q ? '' : '<p class="mute">Rien de noté.</p>') + (q ? dish(q, true, l.length) : '') + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : q ? 'J’ai mangé autre chose' : 'Noter ce repas'}</button>` + (y || q ? `<div class="row">${y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}${q ? `<button class="txt" data-shift="${i}">Autre idée</button>` : ''}</div>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : q ? 'une idée' : '–', I.meal[i]); }).join('')}</div>
+      <div class="rows">${link('repas/menu', 'Menu de demain et courses')}${link('repas/cible', AIM[x.t.goal], `${fr(x.t.kcal, 0)} kcal`)}</div></section>`;
   },
   'repas/noter'(x) {
     if (!x.t) return V.jour(x);
@@ -385,7 +385,7 @@ function readFood() { // l'aliment et les grammes tels que saisis
   return g > 0 && g < 5000 && f.kcal >= 0 && f.kcal <= 950 ? C.portion(f, g) : null;
 }
 const sumFood = () => { const e = $('f-sum'), q = readFood(); if (e) e.textContent = q ? `${fr(q.kcal, 0)} kcal, ${fr(q.p, 0)} g de protéines` : ''; };
-function addFood(items, d, m) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(items.length > 1 ? `${items.length} aliments ajoutés` : `${items[0].n} ajouté`, () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
+function addFood(items, d, m) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(items.length > 1 ? `${items.length} aliments ajoutés` : `Ajouté\u00a0: ${items[0].n}`, () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
 function tell(t) { const desc = t.trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); document.activeElement?.blur(); const day = { ...(foodMeal == null ? placed(desc, fday(), nowSlot()) : { d: fday(), m: foodMeal }), desc }; goTo('repas', () => ask(addShot(day))); } // un repas écrit : Claude le compte. Le repas ouvert dans la liste passe avant les mots du texte
 const fday = () => foodDay || today(), relog = ({ id, ...q }) => put(mk('food-', q.d), id, q);
 function unlog(id) { const q = meals()[id]; if (q) put(mk('food-', q.d), id, { del: 1 }); return { id, ...q }; }
@@ -393,10 +393,10 @@ const foodLine = (q, pre = '') => `<li><span>${esc(q.n)}<small>${fr(q.kcal, 0)} 
 const scaled = (q, g) => { const k = g / q.g; return { ...q, g: Math.round(g), kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; };
 const turns = () => ui('shift')?.a || [], likes = p => ({ no: p.no, whey: latest().some(q => /whey|poudre/i.test(q.n)) });
 function ideas(x) { // une idée par repas qui reste à prendre aujourd'hui. Rien de noté : la journée entière
-  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(list.filter(q => slotOf(q) === i)).kcal > SIP)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
+  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(list.filter(q => slotOf(q) === i && !C.booze(q.n))).kcal > SIP)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
   return !list.length ? C.menu(x.t, likes(x.p), n, turns()) : open.length && x.t.kcal - x.eaten.kcal > 150 ? C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) : [];
 }
-const dish = (q, now) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul>${now ? `<button class="go" data-ate="${q.i}">J’ai mangé ça</button>` : `<div class="row"><button data-shift="${q.i}">Autre idée</button></div>`}`;
+const dish = (q, now, more) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul>${now ? `<button${more ? '' : ' class="go"'} data-ate="${q.i}">J’ai ${more ? 'aussi ' : ''}mangé ça</button>` : `<div class="row"><button data-shift="${q.i}">Autre idée</button></div>`}`;
 const shopList = x => C.shopping(Array.from({ length: 7 }, (_, i) => C.menu(x.t, likes(x.p), C.dayNum(x.T) + i, turns())));
 const weight = g => g >= 1000 ? fr(g / 1000, 2) + ' kg' : g + ' g';
 const shopHtml = x => `<ul class="list">${shopList(x).map(q => `<li><span>${esc(q.n)}</span><small>${q.u}</small><b>${weight(q.g)}</b></li>`).join('')}</ul><button data-a="shop">Copier la liste</button>`; // poids crus
@@ -644,6 +644,7 @@ function tuned(q) { // le dessin et les prévisions suivent le nombre
   const kg = C.num(q.value) ?? C.num(q.placeholder), e = $('gear') && q.dataset.f === 'kg' && X.s.ex.find(e => q.dataset.d.startsWith(e.id + '-')); if (e) $('gear').innerHTML = tool(e, kg);
   if (q.id === 'a-kg') $('aimed').innerHTML = aimed(X, kg);
 }
+const showMeal = m => { opened.add('m-' + m); return () => { const el = $('m-' + m); el?.scrollIntoView({ block: 'nearest' }); el?.querySelector('.list')?.lastElementChild.scrollIntoView({ block: 'nearest' }); }; }; // après un ajout, le repas s'ouvre sur ce qui vient d'être noté
 const reach = () => main.querySelector('.act .go')?.scrollIntoView({ block: 'nearest' }); // le bouton de la série ne reste jamais sous la barre du repos
 document.addEventListener('click', e => {
   if (e.target.matches('.pick input') && matchMedia('(pointer:fine)').matches) try { e.target.showPicker(); } catch {} // à la souris, un champ date transparent ne s'ouvre pas tout seul
@@ -680,7 +681,7 @@ document.addEventListener('click', e => {
   if (D.delw) { const d = D.delw, k = mk('body-', d), { t, ...old } = days()[d], { w, bf, mm, vf, ...rest } = old; put(k, d, { ...rest, x: 1 }); render(); toast('Pesée supprimée, un nouvel import ne la ramènera pas', () => put(k, d, old)); }
   if (D.food) { food = found[D.food]; render(true); $('f-g').select(); $('f-g').focus(); }
   if (D.new) { food = fresh($('f-n').value); render(true); $('f-kcal').focus(); }
-  if (D.again) { const q = latest().find(q => q.n === D.again); addFood([q], fday(), nowSlot()); render(); }
+  if (D.again) { const q = latest().find(q => q.n === D.again), m = nowSlot(); addFood([q], fday(), m); after = showMeal(m); render(); }
   if (D.copy) { opened.delete('m-' + D.copy); addFood(mealsOf(C.addDays(fday(), -1)).filter(q => slotOf(q) === +D.copy), fday(), +D.copy); render(); }
   if (D.else) goTo('repas/noter', () => { foodMeal = +D.else; render(true); $('ai-t')?.focus(); });
   if (D.say) tell($('f-n').value);
@@ -736,7 +737,7 @@ document.addEventListener('submit', async e => {
     setProfile({ aim: aimFor(X, kg) }); goTo(back()[0]); toast(`Poids visé : ${fr(kg)} kg`, () => setProfile({ aim: old }));
   }
   if (f === 'ffind') { const q = v('f-n').trim(); if (!q) return; if (!found[0] && sample !== null) return tell(q); food = found[0] || fresh(q); render(true); $(food.fresh ? 'f-kcal' : 'f-g').focus(); }
-  if (f === 'ffood') { const q = readFood(); if (!q) return toast(food.fresh ? 'Vérifie les valeurs et la quantité' : 'Vérifie la quantité'); addFood([q], fday(), +v('f-m')); food = null; goTo('repas'); }
+  if (f === 'ffood') { const q = readFood(); if (!q) return toast(food.fresh ? 'Vérifie les valeurs et la quantité' : 'Vérifie la quantité'); const m = +v('f-m'); addFood([q], fday(), m); food = null; goTo('repas', showMeal(m)); }
   if (f === 'fpass') importFile(pending.file, v('zip-pw').trim());
   if (f === 'fquick') {
     const s = v('q-t').trim(); let ok = 0;

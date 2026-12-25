@@ -2,7 +2,7 @@
 // Rôle dans les menus : P protéine, C féculent, F matière grasse, V légume, R fruit, X jamais proposé (mais disponible dans la recherche)
 // Étiquettes des menus : d matin et collation, r déjeuner et dîner, l laitage (portion plus petite)
 // Unité : grammes : singulier : pluriel ; « ! » arrondit les menus à l'unité entière
-// À la fin, d'autres mots que la recherche reconnaît
+// À la fin, d'autres mots que la recherche reconnaît. Pour une boisson, 1 cl compte 10 g
 const Foods = `
 Blanc de poulet cuit|160|31|0|3.6|P|r
 Cuisse de poulet sans peau cuite|190|27|0|8.5|X|
@@ -147,12 +147,15 @@ Confiture|245|0.4|60|0.1|X|
 Sucre|400|0|100|0|X||5:cuillère à café:cuillères à café|brun roux blanc cassonade canne cuillère morceau
 Ketchup|105|1.2|24|0.1|X|
 Sauce tomate|45|1.4|6|1.4|X|
-Soda|42|0|10.6|0|X|
-Jus d’orange|43|0.7|9.5|0.1|X|
+Soda|42|0|10.6|0|X||330:canette:canettes
+Jus d’orange|43|0.7|9.5|0.1|X||200:verre:verres
 Café ou thé sans sucre|2|0.1|0.3|0|X||150:tasse:tasses|capsule dosette expresso espresso allongé noir tisane infusion
 Thé à la menthe sucré|30|0|7.5|0|X||120:verre:verres
-Bière 5 %|42|0.4|3|0|X|
-Vin|84|0.1|2.5|0|X|
+Bière 24 cl|42|0.4|3|0|X||240:bière:bières|24cl 25cl demi canette bouteille blonde brune pression alcool
+Bière 33 cl|42|0.4|3|0|X||330:bière:bières|33cl canette bouteille blonde brune pression alcool
+Vin|84|0.1|2.5|0|X||125:verre:verres|verre rouge blanc rosé champagne alcool
+Pastis|270|0|2|0|X||20:dose de 2 cl:doses de 2 cl|verre ricard anisette alcool
+Whisky, rhum, vodka ou gin|222|0|0|0|X||40:verre:verres|alcool fort
 `.trim().split('\n').map(l => {
   const [n, kcal, p, c, f, role, tag, unit, alt] = l.split('|'), [g, one, many, strict] = (unit || '').split(':');
   return { n, kcal: +kcal, p: +p, c: +c, f: +f, role, tag, ...(unit ? { u: { g: +g, one, many, strict: !!strict } } : {}), ...(alt && { alt }) };

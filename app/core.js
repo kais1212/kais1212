@@ -269,6 +269,7 @@ const Core = (() => {
   const portion = (food, g) => ({ n: food.n, g: Math.round(g), kcal: Math.round(food.kcal * g / 100), p: r1(food.p * g / 100), c: r1(food.c * g / 100), f: r1(food.f * g / 100) });
   const total = l => l.reduce((t, x) => ({ kcal: t.kcal + x.kcal, p: t.p + x.p, c: t.c + x.c, f: t.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 });
   const BY = new Map(FOODS.map(f => [norm(f.n), f])), known = n => BY.get(norm(n));
+  const booze = n => /^(bi[eè]re|vin|champagne|cidre|pastis|ricard|whisky|rhum|vodka|gin|porto|martini|mojito|punch|sangria|spritz|kir|liqueur|alcool)s?(?![a-zà-ÿ])/i.test(n); // compté en calories, mais ne remplace pas un repas
   function units(n, g) { // « 100 g d'œufs » devient « 2 œufs »
     const u = known(n)?.u; if (!u) return '';
     const k = g / u.g, near = k < 1 ? round(k, .5) : round(k, k < 4 ? .5 : 1);
@@ -422,6 +423,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
