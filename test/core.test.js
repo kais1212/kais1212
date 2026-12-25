@@ -58,20 +58,37 @@ test('dépense mesurée : les jours notés à moitié ne comptent pas', () => {
 });
 
 /* ---------- Programme ---------- */
-test('programme : volume, durée et matériel pour 3, 4 et 5 séances', () => {
+test('programme : volume, durée et matériel pour une semaine de 3, 4 et 5 séances', () => {
   for (const freq of [3, 4, 5]) for (const equip of ['salle', 'halteres', 'corps']) for (const goal of ['seche', 'recomp', 'masse']) {
     const lifts = Array.from({ length: freq }, (_, i) => ({ d: C.addDays(P.start, i) })), g = C.program({ ...P, freq, equip }, goal, '2026-12-08', lifts);
-    A.equal(g.sessions.length, freq); A.equal(g.week, 1);
+    A.deepEqual(g.sessions.map(s => s.name), ['Push', 'Pull', 'Legs', 'Haut', 'Bas']); A.equal(g.week, 1);
     for (const s of g.sessions) { A.equal(new Set(s.ex.map(e => e.name)).size, s.ex.length, s.name); A.ok(s.min >= 50 && s.min <= 90, `${freq} ${s.name} ${s.min} min`); s.ex.forEach(e => A.ok(C.KIND[e.name])); }
     for (const m of ['Pectoraux', 'Dos', 'Quadriceps', 'Ischios et fessiers', 'Épaules']) A.ok(g.volume[m] >= 9 && g.volume[m] <= 20, `${freq} ${equip} ${goal} ${m} ${g.volume[m]}`);
   }
 });
+test('programme : chaque jour porte bien son nom, sans gros exercice en double dans la semaine', () => {
+  const of = { Push: /^(Pectoraux|Épaules|Triceps)$/, Pull: /^(Dos|Biceps|Épaules|Abdominaux)$/, Legs: /^(Quadriceps|Ischios et fessiers|Mollets)$/, Haut: /^(Pectoraux|Dos|Épaules|Biceps|Triceps)$/, Bas: /^(Quadriceps|Ischios et fessiers|Mollets|Abdominaux)$/ }, g = C.program(P, 'seche', T), big = g.sessions.flatMap(s => s.ex.filter(e => e.rest >= 120).map(e => e.name));
+  for (const s of g.sessions) for (const e of s.ex) A.match(e.g, of[s.name], s.name + ' : ' + e.name); A.equal(new Set(big).size, big.length, big.join(', '));
+  A.deepEqual(C.program(P, 'seche', '2026-12-08', [1, 2, 3, 4].map(i => ({ d: '2026-12-0' + i }))).sessions.map(s => s.ex[0].sets), [3, 3, 4, 3, 3]); // en sèche, le seul jour de jambes garde ses séries
+  for (const goal of ['seche', 'recomp']) for (const n of [0, 4, 8, 12]) for (const s of C.program(P, goal, '2026-12-20', Array.from({ length: n }, (_, i) => ({ d: C.addDays(P.start, i) }))).sessions) A.ok(s.min >= 65 && s.min <= 80, `${goal} ${n} ${s.name} ${s.min} min`); // tapis compris
+});
+test('prochaine séance : Push, Pull, Legs, Haut le quatrième jour, et la semaine suivante repart à Push', () => {
+  const run = (...days) => { const L = []; return days.map(n => { const d = C.addDays('2026-12-06', n), name = C.next(L, d); L.unshift({ d, name }); return name; }).join(' '); }; // 1 : lundi, 8 : lundi suivant
+  A.equal(run(1, 2, 4, 6, 8, 9, 11, 12), 'Push Pull Legs Haut Push Pull Legs Haut'); A.equal(run(1, 3, 5, 8, 10, 12), 'Push Pull Legs Push Pull Legs'); A.equal(run(1, 2, 3, 5, 6, 8), 'Push Pull Legs Haut Bas Push'); A.equal(run(1, 2, 3, 4, 5, 6, 7, 8), 'Push Pull Legs Haut Bas Push Pull Push');
+  A.equal(run(1, 2, 8, 10, 11, 13, 15), 'Push Pull Legs Push Pull Haut Push'); A.equal(run(1, 9, 17, 25), 'Push Pull Legs Push'); // semaine coupée : on reprend où elle s'est arrêtée
+  A.equal(run(1, 8, 10, 12, 15), 'Push Pull Legs Push Pull'); A.equal(run(1, 8, 9, 10, 12, 15), 'Push Pull Legs Push Haut Push'); // jamais deux fois la même de suite
+  A.equal(run(1, 2, 16), 'Push Pull Push'); A.equal(run(1, 2, 15), 'Push Pull Legs'); // deux semaines d'arrêt : on recommence
+  const after = (names, today, day = today) => C.next(names.split(' ').map((name, i) => ({ d: C.addDays('2026-12-06', i + 1), name })).reverse(), C.addDays('2026-12-06', today));
+  A.equal(after('Push Pull Haut', 4), 'Legs'); A.equal(after('Push Pull Haut Legs', 5), 'Push'); A.equal(after('Legs', 2), 'Push'); A.equal(after('Pull Push Legs Haut', 5), 'Bas'); A.equal(after('Push Pull Bas', 4), 'Haut'); A.equal(after('Push Bas', 3), 'Push'); A.equal(after('Haut', 9), 'Push'); // séance choisie à la main : aucun groupe sauté, jamais deux jours de jambes de suite
+  A.equal(after('Push Push Push Push Push Pull Legs', 7), 'Push'); A.equal(after('Push Push Push Push Pull Legs', 6), 'Haut'); // séance faite le dimanche : la prochaine est pour lundi. Le samedi, il reste un jour
+  A.equal(C.next([], T), 'Push'); A.equal(C.next([{ d: T, name: 'Haut A' }], T), 'Push');
+});
 test('programme : adapté à l’ancienneté et au choix d’exercice', () => {
   const sets = years => C.program({ ...P, years }, 'recomp', '2026-12-08', [1, 2, 3, 4].map(i => ({ d: '2026-12-0' + i }))).weeks[1].sets;
   A.ok(sets(0) < sets(3) && sets(3) < sets(8));
-  const pick = w => C.program({ ...P, swaps: { squ: w } }, 'recomp', T).sessions[1].ex[0].name;
+  const pick = w => C.program({ ...P, swaps: { squ: w } }, 'recomp', T).sessions[2].ex[0].name;
   A.equal(pick('Hack squat'), 'Hack squat'); A.equal(pick(1), 'Hack squat'); A.equal(pick('Inconnu'), 'Squat barre');
-  A.equal(C.program({ ...P, equip: 'corps', swaps: { squ: 'Hack squat' } }, 'recomp', T).sessions[1].ex[0].name, 'Squat bulgare'); // pas de machine à la maison
+  A.equal(C.program({ ...P, equip: 'corps', swaps: { squ: 'Hack squat' } }, 'recomp', T).sessions[2].ex[0].name, 'Squat bulgare'); // pas de machine à la maison
 });
 test('cycle : avance avec les séances faites, repart après deux semaines d’arrêt', () => {
   const at = (n, step = 2) => Array.from({ length: n }, (_, i) => ({ d: C.addDays('2026-10-01', i * step) })), w = (l, today) => { const c = C.cycle({ ...P, start: '2026-10-01' }, l, today); return [c.week, c.done]; };
@@ -196,7 +213,7 @@ test('photo : la réponse est contrôlée, les valeurs de la table priment', () 
   for (const bad of [null, undefined, 3, 'texte', {}, { items: 'x' }, { items: { a: 1 } }, { items: [{ n: { a: 1 }, g: 100, kcal: 50 }], note: { a: 1 } }, { note: ['x'] }]) A.deepEqual(C.plateRead(bad), { items: [], note: '', same: false }); A.deepEqual([true, 'true', 1, false].map(deja => C.plateRead({ deja, items: [] }).same), [true, true, false, false]); A.equal(C.plateRead({ note: 'y'.repeat(900) }).note.length, 240);
 });
 test('tapis : dix minutes à chaque séance, incliné seulement quand les jambes sont fraîches', () => {
-  for (const freq of [3, 4, 5]) for (const s of C.program({ ...P, freq }, 'seche', T).sessions) {
+  for (const s of C.program(P, 'seche', T).sessions) {
     const legs = s.ex.some(e => /Quadriceps|Ischios/.test(e.g)), r = C.tread(s); A.equal(r.min, 10); A.equal(r.inc, legs ? 0 : 1, s.name); A.match(r.why, legs ? /à plat : tes jambes viennent/ : /incliné : tes jambes n’ont pas/);
     for (const [o, why] of [[{ deload: true }, /décharge/], [{ light: true }, /petite forme/], [{ pulse: { by: 10 } }, /pouls/]]) { const e = C.tread(s, o); A.equal(e.inc, 0); A.match(e.why, why); }
   }

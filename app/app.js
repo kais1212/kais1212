@@ -83,9 +83,6 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
   }
   ks.forEach(persist); flush();
 }
-{ // version précédente : une seule séance en cours, gardée à part
-  const d = ls.json('draft'); if (d?.key) { (store.ui ??= {})['s-' + d.key] = { v: d.v || {}, d: today(), t: Date.now() }; dirty.add('ui'); persist('ui'); } ls.del('draft');
-}
 
 /* ---------- État d'écran ---------- */
 // Une seule chose par écran : le détail est sur une page à part, à un toucher. #repas est un onglet, #repas/menu une de ses pages
@@ -104,13 +101,13 @@ function ctx() {
     for (const d in o) o[d] = { kcal: o[d].kcal, p: Math.round(o[d].p), n: o[d].s.size }; return o;
   });
   if (!p) return { p, T, dd, st, intake, L };
-  const t = C.targets(p, st, intake, T), goal = t?.goal || 'recomp', prog = C.program(p, goal, T, L), last = L[0], pick = ui('pick'), low = ui('low');
-  const begun = i => { const q = ui(`s-${p.freq}-${i}`); return q && Object.values(q.v || {}).some(v => v.ok || v.kg || v.reps) ? q : null; };
-  const live = [...prog.sessions.keys()].filter(i => begun(i)?.t > Date.now() - 36 * 36e5).sort((a, b) => begun(b).t - begun(a).t)[0]; // séance commencée, pas terminée
-  const idx = pick?.d === T && pick.f === p.freq && prog.sessions[pick.i] ? pick.i : live ?? (last?.freq === p.freq ? (last.idx + 1) % p.freq : 0);
-  const light = low?.d === T ? low.on : st.tired.length > 0, key = `${p.freq}-${idx}`, raw = ui('s-' + key), draft = begun(idx);
+  const t = C.targets(p, st, intake, T), goal = t?.goal || 'recomp', prog = C.program(p, goal, T, L), names = prog.sessions.map(s => s.name), pick = ui('pick'), low = ui('low');
+  const begun = n => { const q = ui('s-' + n); return q && Object.values(q.v || {}).some(v => v.ok || v.kg || v.reps) ? q : null; };
+  const live = names.filter(n => begun(n)?.t > Date.now() - 36 * 36e5).sort((a, b) => begun(b).t - begun(a).t)[0]; // séance commencée, pas terminée
+  const due = C.next(L, T), key = pick?.d === T && names.includes(pick.n) ? pick.n : live ?? due, extra = key === due && names.indexOf(key) >= p.freq; // extra : la semaine habituelle est finie, celle-ci est en plus
+  const light = low?.d === T ? low.on : st.tired.length > 0, raw = ui('s-' + key), draft = begun(key);
   const sd = draft ? draft.d : raw && C.dayOf(raw.t) === T ? raw.d : T; // date de la séance
-  return { p, T, dd, st, intake, L, t, prog, idx, light, key, draft, sd, s: (light ? C.program(p, goal, T, L, true) : prog).sessions[idx], eaten: C.total(mealsOf(T)) };
+  return { p, T, dd, st, intake, L, t, prog, light, key, extra, draft, sd, s: (light ? C.program(p, goal, T, L, true) : prog).sessions.find(s => s.name === key), eaten: C.total(mealsOf(T)) };
 }
 function edit(key, fn, typing) { const v = clone(ui('s-' + key)?.v || {}); fn(v); setUi('s-' + key, { v, d: X.sd }, typing); }
 const usual = (v, e, kg, j) => { for (let i = 0; i < j; i++) { const w = v[`${e.id}-${i}`], k = C.num(w?.kg); if (k != null && (w.ok || C.num(w.reps) > 0)) kg = k; } return kg; }; // la charge de la série précédente devient la proposition
@@ -170,7 +167,7 @@ function tips(x) { // h : le titre, seul visible dans « Jour ». t : le conseil
   if (did(1) && did(2) && did(3)) add('Prends un jour de repos', 'Trois jours d’affilée à la salle.');
   if (L[0] && x.prog.away >= 14) add('Le cycle repart au début', `${x.prog.away} jours sans séance : semaine 1, plus léger.`);
   const month = L.filter(l => l.d > C.addDays(T, -28)).length / 4, to = C.clamp(Math.round(month), 3, 5);
-  if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) add(`Passe à ${to} séances par semaine`, `Tu en fais ${fr(month)} en ce moment. À ${to}, ${to < x.p.freq ? 'chaque muscle reviendra plus souvent' : 'le travail sera mieux réparti'}.`, ['reglages/profil', 'Changer']);
+  if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) add(`Règle l’app sur ${to} séances`, `Tu en fais ${fr(month)} par semaine en ce moment : tes calories et ton cycle suivront.`, ['reglages/profil', 'Changer']);
   if (t && r != null && !t.measured) {
     if (t.goal === 'seche' && r < -1) add('Tu perds trop vite', `${fr(-r)} % de ton poids par semaine : tu risques du muscle. Ajoute 150 à 200 kcal par jour.`);
     if (t.goal === 'seche' && r > -.2 && (x.p.start || '') <= C.addDays(T, -14)) add('Ton poids ne baisse presque pas', 'Note tous tes repas pendant deux semaines : l’app recalculera ta cible sur ta vraie dépense.');
@@ -193,9 +190,9 @@ const V = {
       <section>${late ? '<h2>Connexion lente</h2><p>Ton programme va apparaître ici tout seul dès que la connexion revient.</p>' : `<h2>Ou remplis ces cases</h2>${profileForm(null, x.st)}`}</section>`;
     const l = x.s.ex, e = l.find(q => q.kind === 'b'), done = !x.draft && x.L.find(l => l.d === x.T), id = here(x), todo = tips(x), top = done && Math.max(0, ...done.ex.filter(q => C.KIND[q.n] === 'b').flatMap(q => q.sets.map(v => v.kg)));
     return `<section class="hero"><div class="row between"><h1>${done ? `${esc(done.name)} : c’est fait` : esc(x.s.name)}</h1>${gear}</div>
-      <p>${done ? `${lifted(done)}.` : !x.draft ? `Environ ${x.s.min} min` : id === 'tap' ? 'Il reste le tapis' : `Exercice ${l.findIndex(q => q.id === id) + 1} sur ${l.length}`}</p>
+      <p>${done ? `${lifted(done)}.` : !x.draft ? `${x.extra ? 'Séance en plus, environ' : 'Environ'} ${x.s.min} min` : id === 'tap' ? 'Il reste le tapis' : `Exercice ${l.findIndex(q => q.id === id) + 1} sur ${l.length}`}</p>
       ${done ? barbell(top) : barbell(e && plan(x, e).kg, e?.name)}
-      ${done ? `<button data-go="seance">Prochaine : ${esc(x.s.name)}</button>` : `<button class="go" data-go="seance/go">${x.draft ? 'Reprendre' : 'Commencer'}</button>`}</section>
+      ${done ? `<button data-go="seance">${x.extra ? 'Séance en plus' : 'Prochaine'} : ${esc(x.s.name)}</button>` : `<button class="go" data-go="seance/go">${x.draft ? 'Reprendre' : 'Commencer'}</button>`}</section>
       ${x.t ? `<section><a class="food" href="#repas" aria-label="Repas du jour">${left(x.t, x.eaten)}</a>${quick()}<div id="shots">${cards()}</div></section>` : '<section><h2>Il manque ton poids</h2><p>Sans pesée, pas de calcul de calories.</p><button class="go" data-go="corps/pesee">Ajouter une pesée</button></section>'}
       ${todo.length || sample ? `<section><div class="rows">${link('jour/conseils', todo[0]?.h || 'Bilan avec Claude', todo.length > 1 ? `+ ${todo.length - 1}` : '')}</div></section>` : ''}`;
   },
@@ -209,7 +206,7 @@ const V = {
   seance(x) { // la liste du jour. La séance elle-même se fait un exercice à la fois, dans #seance/go
     const s = x.s, v = x.draft?.v || {}, kg = e => { const n = plan(x, e); return n.kg ? `${fr(n.kg, 2)} kg` : ''; };
     const row = (id, name, ok, value) => `<button class="line" data-at="${id}"><span>${esc(name)}</span><small>${value}</small>${ok ? `<i class="ok">${svg(I.ok)}</i>` : svg(I.next)}</button>`;
-    return `<header><div class="row between"><h1>${esc(s.name)}</h1><label class="pick">Changer<select id="pick" aria-label="Changer de séance">${opt(Object.fromEntries(x.prog.sessions.map((q, i) => [i, q.name])), x.idx)}</select></label></div><p class="mute">${plural(s.ex.length, 'exercice')} et le tapis, environ ${s.min} min</p></header>
+    return `<header><div class="row between"><h1>${esc(s.name)}</h1><label class="pick">Changer<select id="pick" aria-label="Changer de séance">${opt(Object.fromEntries(x.prog.sessions.map(q => [q.name, q.name])), x.key)}</select></label></div><p class="mute">${plural(s.ex.length, 'exercice')} et le tapis, environ ${s.min} min</p></header>
       <section>${x.draft && x.sd !== x.T ? `<p>Séance commencée le ${dot(nice(x.sd))}</p><button data-a="now">La passer à aujourd’hui</button>` : ''}
       <button class="go" data-go="seance/go">${x.draft ? 'Reprendre' : 'Commencer'}</button>
       <div class="rows">${s.ex.map(e => { const l = setsOf(e, v), n = l.filter(q => q.ok).length; return row(e.id, e.name, n === e.sets, n && n < e.sets ? `${n} sur ${e.sets}` : n ? '' : kg(e)); }).join('')}${row('tap', 'Tapis', v.tap?.ok, v.tap?.ok ? '' : C.tread(s).min + ' min')}</div>
@@ -240,8 +237,8 @@ const V = {
     const P = x.prog, most = Math.max(...P.weeks.map(w => w.sets));
     return `${head('Programme', 'seance', 'Séance')}<section><div class="weeks" aria-hidden="true">${P.weeks.map((w, i) => { const h = Math.round(w.sets / most * 90); return `<div${i === P.week ? ' class="on"' : ''}><i style="height:${h}px;margin-top:${90 - h}px"></i>${i + 1}</div>`; }).join('')}</div>
       <p><b>Semaine ${P.week + 1} sur 5, ${P.phase.toLowerCase()}.</b> ${P.deload ? 'Moins de séries et des charges allégées : ton corps récupère.' : `Garde ${P.reserve} répétition${P.reserve > 1 ? 's' : ''} en réserve : pose la barre quand tu pourrais encore en faire ${P.reserve}.`}</p>
-      <div class="rows">${P.sessions.map((q, i) => fold('prog-' + i, q.name, `<ul class="list">${q.ex.map(e => `<li><span>${esc(e.name)}</span><small>${e.sets} × ${e.lo} à ${e.hi}</small></li>`).join('')}<li><span>Tapis</span><small>${C.tread(q).min} min</small></li></ul>`, q.min + ' min')).join('')}
-      ${fold('volume', 'Séries par muscle', `<div class="macros">${Object.entries(P.volume).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<div class="macro"><span>${g}</span><small>${fr(n)}</small><div class="bar"><i style="width:${C.clamp(n / 20 * 100, 0, 100)}%"></i></div></div>`).join('')}</div><p class="mute">Par semaine. Un développé compte aussi pour moitié pour les triceps, un tirage pour les biceps.</p>`)}</div>
+      <div class="rows">${P.sessions.map((q, i) => fold('prog-' + i, q.name + (i > 2 ? `, ${i + 1}e jour` : ''), `<ul class="list">${q.ex.map(e => `<li><span>${esc(e.name)}</span><small>${e.sets} × ${e.lo} à ${e.hi}</small></li>`).join('')}<li><span>Tapis</span><small>${C.tread(q).min} min</small></li></ul>`, q.min + ' min')).join('')}
+      ${fold('volume', 'Séries par muscle', `<div class="macros">${Object.entries(P.volume).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<div class="macro"><span>${g}</span><small>${fr(n)}</small><div class="bar"><i style="width:${C.clamp(n / 20 * 100, 0, 100)}%"></i></div></div>`).join('')}</div><p class="mute">Par semaine. Un développé compte aussi pour moitié pour les triceps, un tirage pour les biceps, un squat pour les fessiers.</p>`)}</div>
       </section>`;
   },
   'seance/historique': x => `${head('Séances passées', 'seance', 'Séance')}<section>${x.L.length ? `<div class="rows">${x.L.slice(0, 30).map(l => fold('l-' + esc(l.id), nice(l.d), `<ul class="list">${l.ex.map(e => `<li><span>${esc(e.n)}</span><small>${show(e.sets)}</small></li>`).join('')}${l.run ? `<li><span>Tapis</span><small>${fr(l.run.min, 0)} min ${l.run.inc ? 'incliné' : 'à plat'}</small></li>` : ''}</ul><button class="txt" data-dell="${esc(l.id)}">Supprimer cette séance</button>`, esc(l.name))).join('')}</div>` : '<p>Ta première séance terminée apparaîtra ici.</p>'}</section>`,
@@ -517,13 +514,13 @@ const ACT = {
     if (!ex.length) return toast('Valide au moins une série avant de terminer');
     const min = v.tap?.ok ? Math.round(C.num(v.tap.reps) ?? C.tread(x.s).min) : 0; if (min < 0 || min > 180) { at = 'tap'; goTo('seance/go', () => $('reps-tap').focus()); return toast(`Tapis : ${fr(min, 0)} min semble faux`); }
     const top = n => Math.max(0, ...histOf(x.L, n).filter(h => !h.deload).flatMap(h => h.sets.map(C.e1rm))), pr = x.prog.deload ? [] : ex.filter(e => C.KIND[e.n] !== 'c' && top(e.n) > 0 && Math.max(...e.sets.map(C.e1rm)) > top(e.n) + .01).map(e => e.n);
-    const id = uid(), k = mk('lift-', d), old = ui('s-' + x.key); put(k, id, { d, at: Date.now(), name: x.s.name, idx: x.idx, freq: x.p.freq, ...(x.prog.deload ? { deload: true } : {}), ...(min ? { run: { min, inc: v.tap.inc || 0 } } : {}), ex });
+    const id = uid(), k = mk('lift-', d), old = ui('s-' + x.key); put(k, id, { d, at: Date.now(), name: x.key, ...(x.prog.deload ? { deload: true } : {}), ...(min ? { run: { min, inc: v.tap.inc || 0 } } : {}), ex });
     drop('s-' + x.key); drop('pick'); restT = at = fix = null; goTo('jour');
-    toast(pr.length ? `Séance enregistrée. Record : ${pr[0]}${pr.length > 1 ? ` et ${plural(pr.length - 1, 'autre')}` : ''}` : 'Séance enregistrée', () => { put(k, id, { del: 1 }); setUi('s-' + x.key, old); setUi('pick', { d: today(), f: x.p.freq, i: x.idx }); });
+    toast(pr.length ? `Séance enregistrée. Record : ${pr[0]}${pr.length > 1 ? ` et ${plural(pr.length - 1, 'autre')}` : ''}` : 'Séance enregistrée', () => { put(k, id, { del: 1 }); setUi('s-' + x.key, old); setUi('pick', { d: today(), n: x.key }); });
   },
   async coach() {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
-    const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, tapis: l.run, exercices: l.ex })) };
+    const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, repartition: 'Push, Pull, Legs, puis Haut le quatrième jour de la semaine, Bas s’il y en a un cinquième', materiel: x.p.equip }, mesures: { ...x.st, fat: undefined }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, tapis: l.run, exercices: l.ex })) };
     busy = true; coach = ''; render();
     try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, sd = date des derniers pas connus, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues, "tapis" = marche en fin de séance (min = minutes, inc = 1 si incliné).\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
@@ -577,7 +574,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target, D = el.dataset, now = () => { el.blur(); render(); };
-  if (el.id === 'pick') { setUi('pick', { d: today(), f: profile().freq, i: +el.value }); at = fix = null; now(); }
+  if (el.id === 'pick') { setUi('pick', { d: today(), n: el.value }); at = fix = null; now(); }
   if (el.id === 'sdate') { setUi('s-' + X.key, { v: ui('s-' + X.key)?.v || {}, d: el.value && el.value <= today() ? el.value : today() }); now(); }
   if (el.id === 'low') { setUi('low', { d: today(), on: el.checked }); render(); }
   if (el.id === 'f-u') { const q = $('f-g'), g = C.num(q.value) * parseFloat(el.dataset.was || initial(el)) / parseFloat(el.value); if (g > 0) q.value = fr(parseFloat(el.value) === 1 ? Math.round(g) : C.round(g, .5) || .5); el.dataset.was = el.value; sumFood(); }
@@ -644,7 +641,7 @@ const boot = d => { if (d?.fields) { ({ foodDay = null, metric, food = null, at 
 loading = !!window.claude?.use && !profile(); render();
 const hot = window.claude?.hot; hot?.snapshot?.(keep); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 const asking = window.claude?.use ? claude.use('sample').then(async s => { sample = s || null; canImg = !!(await s?.limits().catch(() => null))?.images; }).catch(() => { sample = null; }).then(() => soft()) : null;
-const ready = () => { if (!(synced || solo) || !autoProfile()) return false; toast('Programme créé avec tes données : 4 séances par semaine, en salle. À changer dans « Réglages » si besoin'); return true; };
+const ready = () => { if (!(synced || solo) || !autoProfile()) return false; toast('Programme créé avec tes données : Push, Pull, Legs, Haut, en salle. À changer dans « Réglages » si besoin'); return true; };
 if (solo && ready()) render();
 if (window.claude?.use) {
   const done = s => { if (s) showStatus(s); if (loading) { loading = false; soft(); } };

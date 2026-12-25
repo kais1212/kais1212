@@ -102,11 +102,13 @@ const Core = (() => {
   const SLOT = {
     dvh: ['Pectoraux', 'Triceps', 6, 10, 150, [['Développé couché barre', 's', 'b'], ['Développé couché haltères', 'sh', 'd'], ['Développé couché machine', 's', 'm'], ['Pompes lestées ou pieds surélevés', 'shc', 'c']]],
     dvi: ['Pectoraux', 'Triceps', 8, 12, 120, [['Développé incliné haltères', 'sh', 'd'], ['Développé incliné barre', 's', 'b'], ['Développé incliné machine', 's', 'm'], ['Pompes déclinées', 'shc', 'c']]],
+    dvm: ['Pectoraux', 'Triceps', 8, 12, 120, [['Développé couché haltères', 'sh', 'd'], ['Développé couché machine', 's', 'm'], ['Pompes lestées ou pieds surélevés', 'shc', 'c']]],
     ecp: ['Pectoraux', '', 12, 20, 75, [['Écarté poulie', 's', 'm'], ['Pec deck', 's', 'm'], ['Écarté haltères', 'sh', 'd'], ['Pompes prise large', 'hc', 'c']]],
     tra: ['Dos', 'Biceps', 6, 10, 150, [['Tractions (lestées si possible)', 'sc', 'c'], ['Tirage vertical', 's', 'm'], ['Pull-over haltère', 'sh', 'd'], ['Tirage serviette isométrique', 'c', 'c']]],
     tiv: ['Dos', 'Biceps', 8, 12, 120, [['Tirage vertical prise serrée', 's', 'm'], ['Pull-over poulie', 's', 'm'], ['Rowing haltères buste appuyé', 'sh', 'd'], ['Tractions prise neutre', 'sc', 'c']]],
     tih: ['Dos', 'Biceps', 8, 12, 120, [['Rowing poulie assis', 's', 'm'], ['Rowing barre', 's', 'b'], ['Rowing haltère un bras', 'sh', 'd'], ['Rowing inversé sous table', 'hc', 'c']]],
     row: ['Dos', 'Biceps', 8, 12, 120, [['Rowing machine buste appuyé', 's', 'm'], ['Rowing T-bar', 's', 'm'], ['Rowing deux haltères', 'sh', 'd'], ['Rowing inversé pieds surélevés', 'hc', 'c']]],
+    plo: ['Dos', '', 10, 15, 75, [['Pull-over poulie', 's', 'm'], ['Pull-over machine', 's', 'm'], ['Tirage glissé au sol', 'hc', 'c']]],
     epv: ['Épaules', 'Triceps', 6, 10, 120, [['Développé militaire haltères', 'sh', 'd'], ['Développé militaire barre', 's', 'b'], ['Développé épaules machine', 's', 'm'], ['Pompes pike', 'hc', 'c']]],
     epl: ['Épaules', '', 12, 20, 60, [['Élévations latérales haltères', 'sh', 'd'], ['Élévations latérales poulie', 's', 'm'], ['Pompes pike tempo lent', 'c', 'c']]],
     epa: ['Épaules', '', 12, 20, 60, [['Face pull', 's', 'm'], ['Pec deck inversé', 's', 'm'], ['Oiseau haltères', 'sh', 'd'], ['Extensions Y au sol', 'c', 'c']]],
@@ -114,8 +116,9 @@ const Core = (() => {
     bi2: ['Biceps', '', 10, 15, 60, [['Curl marteau', 'sh', 'd'], ['Curl pupitre machine', 's', 'm'], ['Curl concentré', 'sh', 'd'], ['Curl avec sac à dos', 'c', 'c']]],
     tri: ['Triceps', '', 10, 15, 75, [['Extension triceps poulie', 's', 'm'], ['Dips', 'sc', 'c'], ['Barre au front EZ', 's', 'm'], ['Extension allongé haltères', 'sh', 'd']]],
     tr2: ['Triceps', '', 10, 15, 60, [['Extension poulie au-dessus de la tête', 's', 'm'], ['Extension nuque haltère', 'sh', 'd'], ['Pompes serrées', 'shc', 'c']]],
-    squ: ['Quadriceps', '', 5, 8, 180, [['Squat barre', 's', 'b'], ['Hack squat', 's', 'm'], ['Goblet squat', 'sh', 'd'], ['Squat bulgare', 'shc', 'c']]],
-    prs: ['Quadriceps', '', 8, 12, 150, [['Presse à cuisses', 's', 'm'], ['Squat bulgare haltères', 'sh', 'd'], ['Fentes marchées', 'shc', 'c']]],
+    squ: ['Quadriceps', 'Ischios et fessiers', 5, 8, 180, [['Squat barre', 's', 'b'], ['Hack squat', 's', 'm'], ['Goblet squat', 'sh', 'd'], ['Squat bulgare', 'shc', 'c']]],
+    hac: ['Quadriceps', 'Ischios et fessiers', 8, 12, 150, [['Hack squat', 's', 'm'], ['Squat bulgare haltères', 'sh', 'd'], ['Presse à cuisses', 's', 'm'], ['Fentes marchées', 'shc', 'c']]],
+    prs: ['Quadriceps', 'Ischios et fessiers', 8, 12, 150, [['Presse à cuisses', 's', 'm'], ['Squat bulgare haltères', 'sh', 'd'], ['Fentes marchées', 'shc', 'c']]],
     leg: ['Quadriceps', '', 12, 18, 75, [['Leg extension', 's', 'm'], ['Fentes arrière haltères', 'sh', 'd'], ['Sissy squat assisté', 'hc', 'c']]],
     rdl: ['Ischios et fessiers', '', 6, 10, 150, [['Soulevé de terre roumain barre', 's', 'b'], ['Soulevé de terre roumain haltères', 'sh', 'd'], ['Soulevé de terre une jambe', 'hc', 'c']]],
     fes: ['Ischios et fessiers', '', 8, 12, 120, [['Hip thrust barre', 's', 'b'], ['Hip thrust machine', 's', 'm'], ['Hip thrust haltère', 'sh', 'd'], ['Pont fessier une jambe', 'hc', 'c']]],
@@ -123,11 +126,9 @@ const Core = (() => {
     mol: ['Mollets', '', 10, 20, 60, [['Mollets debout machine', 's', 'm'], ['Mollets à la presse', 's', 'm'], ['Mollets haltère', 'sh', 'd'], ['Mollets une jambe', 'c', 'c']]],
     abd: ['Abdominaux', '', 10, 20, 60, [['Crunch poulie', 's', 'm'], ['Relevés de jambes', 'shc', 'c'], ['Roulette', 'shc', 'c']]]
   };
-  const SPLIT = {
-    3: [['Corps entier A', 'squ dvh tih epl isc bic abd'], ['Corps entier B', 'rdl tra dvi leg epa tri mol'], ['Corps entier C', 'prs dvh tiv epv isc bi2 tr2']],
-    4: [['Haut A', 'dvh tih epv tiv epl tri bic'], ['Bas A', 'squ fes leg isc mol abd'], ['Haut B', 'tra dvi row ecp epa bi2 tr2 epl'], ['Bas B', 'rdl prs isc leg mol abd']],
-    5: [['Haut', 'dvh tra epv tih epl'], ['Bas', 'squ rdl leg isc mol'], ['Poussée', 'dvi epv ecp epl tri tr2'], ['Tirage', 'tiv row epa bic bi2 abd'], ['Jambes', 'prs fes leg isc mol']]
-  };
+  // Sa répartition : Push, Pull, Legs, Haut le quatrième jour de la semaine, et Bas s'il y en a un cinquième.
+  // Les gros exercices de Haut et de Bas ne sont pas ceux des trois premiers jours : chacun progresse sans la fatigue de l'autre
+  const SPLIT = [['Push', 'dvh dvi epv ecp epl tri tr2'], ['Pull', 'tra tih plo epa bic bi2 abd'], ['Legs', 'squ rdl prs isc leg mol'], ['Haut', 'dvm row tiv ecp epl bic tri'], ['Bas', 'hac fes isc leg mol abd']];
   const PHASE = [['Départ', 3], ['Volume', 2], ['Volume', 2], ['Intensité', 1], ['Décharge', 4]], PAUSE = 14, RUN = 10; // RUN : minutes de tapis à la fin de chaque séance
 
   // Le cycle avance avec les séances faites, pas avec le calendrier : 3 séances une semaine et 5 la suivante ne le dérèglent pas
@@ -138,25 +139,36 @@ const Core = (() => {
     n %= p.freq * 5;
     return { week: Math.floor(n / p.freq), done: n % p.freq, away };
   }
+  // La prochaine séance. Une semaine finie, on repart à Push ; une semaine coupée, on reprend où elle s'est arrêtée : aucun jour n'est sauté
+  function next(lifts, today) { // lifts : la plus récente d'abord
+    const base = ['Push', 'Pull', 'Legs'], turn = n => base.indexOf(n === 'Bas' ? 'Legs' : n), lead = lifts[0]?.name; // Bas vaut Legs dans le tour : jamais deux séances de jambes de suite
+    const day = lifts[0]?.d === today ? addDays(today, 1) : today, mon = addDays(day, -((dayNum(day) + 3) % 7)); // séance du jour déjà faite : la prochaine est pour demain au plus tôt
+    const week = from => lifts.filter(l => l.d >= from && l.d < addDays(from, 7)).map(l => l.name), full = w => base.every((_, i) => w.some(n => turn(n) === i)), now = week(mon), last = lifts.find(l => turn(l.name) >= 0);
+    if (full(now) && !now.includes('Haut')) return 'Haut';
+    if (full(now) && lead === 'Haut' && !now.includes('Bas')) return 'Bas';
+    if (!last || gap(last.d, day) >= PAUSE || last.d < mon && full(week(addDays(mon, -7))) && lead !== 'Push') return 'Push';
+    return base[(turn(last.name) + 1) % 3];
+  }
   function program(p, goal, today, lifts = [], light = false) {
     const c = cycle(p, lifts, today), [phase, reserve] = PHASE[c.week], deload = c.week === 4, y = p.years ?? 3, level = y < 1 ? 0 : y < 5 ? 1 : 2, eq = { salle: 's', halteres: 'h', corps: 'c' }[p.equip];
-    const count = (i, w) => { // séries d'un exercice selon sa place dans la séance et la semaine du cycle
+    const usual = SPLIT.slice(0, p.freq); // une semaine habituelle
+    const count = (name, i, w) => { // séries d'un exercice selon sa place dans la séance et la semaine du cycle. Legs, seul jour de jambes, garde ses séries en sèche
       if (w === 4) return 2;
       const main = i < (level > 1 ? 3 : 2);
-      return (main ? 4 : 3) - (level ? 0 : 1) - (main && level && (w === 0 || goal === 'seche') ? 1 : 0) + (main && w === 3 && goal === 'masse' ? 1 : 0);
+      return (main ? 4 : 3) - (level ? 0 : 1) - (main && level && (w === 0 || goal === 'seche' && name !== 'Legs') ? 1 : 0) + (main && w === 3 && goal === 'masse' ? 1 : 0);
     };
-    const weeks = PHASE.map(([n, r], w) => ({ n, rir: r, sets: SPLIT[p.freq].reduce((s, q) => s + q[1].split(' ').reduce((t, _, i) => t + count(i, w), 0), 0) }));
-    const sessions = SPLIT[p.freq].map(([name, ids]) => {
+    const weeks = PHASE.map(([n, r], w) => ({ n, rir: r, sets: usual.reduce((s, q) => s + q[1].split(' ').reduce((t, _, i) => t + count(q[0], i, w), 0), 0) }));
+    const sessions = SPLIT.map(([name, ids]) => {
       const ex = ids.split(' ').map((id, i) => {
         const [g, help, lo, hi, rest, list] = SLOT[id], alts = list.filter(a => a[1].includes(eq)), want = p.swaps?.[id];
-        const a = alts.find(q => q[0] === want) || alts[(Number.isInteger(want) ? want : 0) % alts.length], sets = light ? Math.max(2, count(i, c.week) - 1) : count(i, c.week);
+        const a = alts.find(q => q[0] === want) || alts[(Number.isInteger(want) ? want : 0) % alts.length], n = count(name, i, c.week), sets = light ? Math.max(2, n - 1) : n;
         const rir = deload ? 4 : Math.max(1, reserve - (rest <= 75 ? 1 : 0) + (level ? 0 : 1));
         return { id, name: a[0], kind: a[2], alts: alts.map(q => q[0]), g, help, sets, lo, hi, rest, rir };
       });
       return { name, ex, min: round((480 + ex.reduce((s, e) => s + e.sets * (e.rest + 40) + 60, 0)) / 60 + RUN, 5) };
     });
     const volume = {}, add = (g, n) => { if (g) volume[g] = (volume[g] || 0) + n; };
-    sessions.forEach(s => s.ex.forEach(e => { add(e.g, e.sets); add(e.help, e.sets / 2); }));
+    sessions.slice(0, usual.length).forEach(s => s.ex.forEach(e => { add(e.g, e.sets); add(e.help, e.sets / 2); }));
     return { ...c, phase, reserve, deload, level, weeks, sessions, volume };
   }
 
@@ -347,6 +359,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - 3 * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, suggestGoal, targets, cycle, next, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
