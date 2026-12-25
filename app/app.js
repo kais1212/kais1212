@@ -12,7 +12,7 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const clone = o => JSON.parse(JSON.stringify(o));
 const GOAL = { seche: 'Perte de poids', maintien: 'Maintien', masse: 'Prise de masse' };
 const month = d => { const n = +d.slice(8), t = new Date(d + 'T12:00'); return (n < 11 ? 'début ' : n < 21 ? 'mi-' : 'fin ') + t.toLocaleDateString('fr-FR', { month: 'long', ...(C.gap(today(), d) > 300 ? { year: 'numeric' } : {}) }); }; // une date lointaine n'est jamais au jour près
-const MEAL = C.MEALS.map(m => m[0]);
+const MEAL = C.MEALS.map(m => m[0]), SIP = 50; // jusqu'à 50 kcal, un café ou de la créatine : pas encore un repas
 
 /* ---------- Stockage : documents { items: { id: { …, t } } }. Le plus récent gagne, élément par élément ---------- */
 // Un document par mois pour les mesures (body-), les repas (food-) et les séances (lift-), plus profile et ui (séance en cours, choix d'écran).
@@ -72,7 +72,7 @@ const mk = (p, d) => p + d.slice(0, 7);
 const mealsOf = d => Object.entries(store[mk('food-', d)] || {}).filter(([, m]) => m.d === d && !m.del).map(([id, m]) => ({ id, ...m })).sort((a, b) => a.at - b.at);
 const slotOf = m => { if (m.m != null) return m.m; const h = new Date(m.at); return C.mealAt(h.getHours() + h.getMinutes() / 60); };
 const latest = () => once('latest', () => [...new Map(Object.values(meals()).sort((a, b) => a.at - b.at).map(q => [q.n, q])).values()].reverse().sort((a, b) => b.at - a.at)); // dernière fois que chaque aliment a été noté
-const nowSlot = () => slotOf({ at: Date.now() });
+const nowSlot = () => foodMeal ?? slotOf({ at: Date.now() }); // le repas ouvert dans la liste, sinon celui de l'heure
 const placed = (t, d, m) => { const w = C.whenIn(t); return { d: w.back ? C.addDays(C.iso(new Date()), -w.back) : d, m: w.m ?? m }; }; // « à midi », « hier soir » : le repas va au moment dit. « Hier » suit le calendrier, même écrit à 1 h du matin
 function addDays(o, manual) { // ajoute des mesures sans effacer les autres du même jour
   const cur = days(), ks = new Set();
@@ -90,7 +90,7 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
 const TABS = [['jour', 'Jour', 'M2.5 19.5l6.7-11 3.9 6.2 2.6-3.7 5.8 8.5zM17.4 3.9a1.9 1.9 0 100 3.8 1.9 1.9 0 000-3.8'], ['seance', 'Séance', 'M6.5 12h11M6.5 6v12M17.5 6v12M3.2 9v6M20.8 9v6'], ['repas', 'Repas', 'M5 3v5.5a3 3 0 006 0V3M8 3v18M17.5 21v-7.5h-3.2C14 8.5 15 4.5 17.5 3z'], ['corps', 'Corps', 'M6 3.5h12A2.5 2.5 0 0120.5 6v12a2.5 2.5 0 01-2.5 2.5H6A2.5 2.5 0 013.5 18V6A2.5 2.5 0 016 3.5zM7.5 10.5a4.6 4.6 0 019 0zM12 10.5l1.5-2.7']];
 const PAGES = { jour: ['conseils'], seance: ['go', 'programme', 'historique'], repas: ['noter', 'menu', 'cible'], corps: ['pesee', 'objectif', 'force'], reglages: ['import', 'profil', 'copie'] };
 const route = () => { const [t, s] = location.hash.slice(1).split('/'); return PAGES[t] ? [t, PAGES[t].includes(s) ? s : ''] : ['jour', '']; }, tab = () => route()[0];
-let X = null, foodDay = null, weighDay = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = 4, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
+let X = null, foodDay = null, foodMeal = null, weighDay = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = 4, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
 let at = null, fix = null, was = route(), from = 'corps', after = null; // at : exercice choisi pendant la séance, sinon le premier qui n'est pas fini. fix : série notée que l'on corrige. from : onglet d'où l'on vient. after : à faire une fois la page changée
 const opened = new Set(), spot = {};
 function toast(msg, back) { const el = $('toast'); el.innerHTML = `<span>${esc(msg)}</span>${back ? '<button data-a="undo">Annuler</button>' : ''}`; undo = back || null; el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', back ? 8000 : 5000); }
@@ -98,8 +98,8 @@ const goTo = (to, then) => { if (location.hash === '#' + to) { render(true); the
 
 function ctx() {
   const me = profile(), T = today(), dd = days(), L = lifts(), st = once('st' + T, () => C.stats(dd, T)), intake = once('intake', () => {
-    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: new Set() }); q.kcal += m.kcal; q.p += m.p || 0; q.s.add(slotOf(m)); }
-    for (const d in o) o[d] = { kcal: o[d].kcal, p: Math.round(o[d].p), n: o[d].s.size }; return o;
+    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: [0, 0, 0, 0] }); q.kcal += m.kcal; q.p += m.p || 0; q.s[slotOf(m)] += m.kcal; }
+    for (const d in o) o[d] = { kcal: o[d].kcal, p: Math.round(o[d].p), n: o[d].s.filter(k => k > SIP).length }; return o;
   });
   if (!me) return { T, dd, st, intake, L };
   // Sans choix de sa part, l'objectif se calcule sur les mesures du jour de départ : il ne bouge plus ensuite
@@ -281,14 +281,14 @@ const V = {
     return `<header><div class="row between"><h1>${now ? 'Aujourd’hui' : cap(nice(d))}</h1><label class="pick">Autre jour<input type="date" id="fday" aria-label="Jour affiché" value="${d}" max="${x.T}"></label></div></header>
       <section>${dial(e.kcal / x.t.kcal, `<b class="num" id="kcal">${fr(now ? Math.abs(more) : e.kcal, 0)}</b><small>${!now ? 'kcal' : more < 0 ? 'kcal en trop' : 'kcal restantes'}</small>`)}
       ${macros(e, x.t)}${quick()}<div id="shots">${cards()}</div>
-      <div class="rows">${MEAL.map((name, i) => { const l = slots[i], q = idea.find(q => q.i === i), y = !l.length && before.some(q => slotOf(q) === i); return fold('m-' + i, name, (l.length ? `<ul class="list">${l.map(q => foodLine(q)).join('')}</ul>` : q ? dish(q, true) : '<p class="mute">Rien de noté.</p>') + (y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : q ? 'une idée' : '–', I.meal[i]); }).join('')}</div>
+      <div class="rows">${MEAL.map((name, i) => { const l = slots[i], q = idea.find(q => q.i === i), y = !l.length && before.some(q => slotOf(q) === i); return fold('m-' + i, name, (l.length ? `<ul class="list">${l.map(q => foodLine(q)).join('')}</ul>${q ? '<p class="mute">Une idée avec ça\u00a0:</p>' : ''}` : q ? '' : '<p class="mute">Rien de noté.</p>') + (q ? dish(q, true) : '') + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : q ? 'J’ai mangé autre chose' : 'Noter ce repas'}</button>` + (y || q ? `<div class="row">${y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}${q ? `<button class="txt" data-shift="${i}">Autre idée</button>` : ''}</div>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : q ? 'une idée' : '–', I.meal[i]); }).join('')}</div>
       <div class="rows">${link('repas/menu', 'Menu de demain et courses')}${link('repas/cible', 'Ma cible', `${fr(x.t.kcal, 0)} kcal`)}</div></section>`;
   },
   'repas/noter'(x) {
     if (!x.t) return V.jour(x);
     const recent = latest().filter(q => q.kcal >= 80).slice(0, 5);
     if (food) return `<header><button class="back" data-a="nofood">${svg(I.back)}Chercher</button><h1>${esc(food.n)}</h1></header><section>${foodForm()}</section>`;
-    return `${head(`Qu’as-tu mangé${foodDay ? ' ' + nice(foodDay) : ''} ?`, 'repas', 'Repas')}<section>${sample !== null ? '<form id="fai"><textarea id="ai-t" rows="3" aria-label="Ce que tu as mangé" placeholder="À midi, un couscous au poulet et un yaourt"></textarea><button class="go">Noter</button></form><h2>Ou cherche un aliment</h2>' : ''}
+    return `${head(`Qu’as-tu mangé${foodMeal == null ? '' : `${foodMeal === 2 ? ' à la ' : ' au '}${MEAL[foodMeal].toLowerCase()}`}${foodDay ? `${foodMeal == null ? '' : ','} ${nice(foodDay)}` : ''} ?`, 'repas', 'Repas')}<section>${sample !== null ? `<form id="fai"><textarea id="ai-t" rows="3" aria-label="Ce que tu as mangé" placeholder="${['4 biscuits et 2 cafés avec un sucre', 'Un couscous au poulet et un yaourt', 'Un shaker de whey et une banane', 'Une omelette et une salade'][foodMeal] || 'À midi, un couscous au poulet et un yaourt'}"></textarea><button class="go">Noter</button></form><h2>Ou cherche un aliment</h2>` : ''}
       <form id="ffind"><input id="f-n" aria-label="Aliment" autocomplete="off" autocapitalize="none" enterkeyhint="search" placeholder="riz, œufs, skyr"></form><div class="rows" id="sug"></div>
       ${recent.length ? `<h2>Comme d’habitude</h2><div class="rows">${recent.map(q => `<button class="line" data-again="${esc(q.n)}"><span>${esc(q.n)}</span><small>${q.g ? C.units(q.n, q.g) || q.g + ' g' : ''}</small>${svg(I.plus)}</button>`).join('')}</div>` : ''}</section>`;
   },
@@ -369,7 +369,7 @@ function level(x, k) { // le chiffre du moment, et ce qu'il fait
 const own = () => once('own', () => latest().filter(q => q.g > 0 && !C.known(q.n)).map(q => { const k = 100 / q.g; return { n: q.n, kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; }));
 function suggest() {
   const q = $('f-n').value.trim(); found = C.search(q, own());
-  $('sug').innerHTML = found.map((f, i) => `<button class="line" data-food="${i}"><span>${esc(f.n)}</span>${svg(I.next)}</button>`).join('') + (q.length > 1 ? `<button class="line" data-new="1"><span>Créer « ${esc(q)} »<small>avec son étiquette</small></span>${svg(I.next)}</button>` : '');
+  $('sug').innerHTML = found.map((f, i) => `<button class="line" data-food="${i}"><span>${esc(f.n)}</span>${svg(I.next)}</button>`).join('') + (q.length > 1 ? `${sample !== null ? `<button class="line" data-say="1"><span>Noter « ${esc(q)} »<small>Claude compte les calories</small></span>${svg(I.next)}</button>` : ''}<button class="line" data-new="1"><span>Créer « ${esc(q)} »<small>avec son étiquette</small></span>${svg(I.next)}</button>` : '');
 }
 function foodForm() {
   const f = food, last = f.fresh ? null : latest().find(q => q.n === f.n && q.g > 0), u = f.u, grams = last?.g || (u ? u.g : 100), byUnit = u && Math.abs(grams / u.g - Math.round(grams / u.g)) < .02;
@@ -386,16 +386,17 @@ function readFood() { // l'aliment et les grammes tels que saisis
 }
 const sumFood = () => { const e = $('f-sum'), q = readFood(); if (e) e.textContent = q ? `${fr(q.kcal, 0)} kcal, ${fr(q.p, 0)} g de protéines` : ''; };
 function addFood(items, d, m) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(items.length > 1 ? `${items.length} aliments ajoutés` : `${items[0].n} ajouté`, () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
+function tell(t) { const desc = t.trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); document.activeElement?.blur(); const day = { ...(foodMeal == null ? placed(desc, fday(), nowSlot()) : { d: fday(), m: foodMeal }), desc }; goTo('repas', () => ask(addShot(day))); } // un repas écrit : Claude le compte. Le repas ouvert dans la liste passe avant les mots du texte
 const fday = () => foodDay || today(), relog = ({ id, ...q }) => put(mk('food-', q.d), id, q);
 function unlog(id) { const q = meals()[id]; if (q) put(mk('food-', q.d), id, { del: 1 }); return { id, ...q }; }
 const foodLine = (q, pre = '') => `<li><span>${esc(q.n)}<small>${fr(q.kcal, 0)} kcal</small></span>${q.g ? `<input id="${pre}g-${esc(q.id)}" data-fg="${esc(q.id)}" inputmode="numeric" aria-label="Grammes, ${esc(q.n)}" value="${esc(q.g)}"><small>g</small>` : ''}<button class="x" data-delf="${esc(q.id)}" aria-label="Supprimer : ${esc(q.n)}">×</button></li>`;
 const scaled = (q, g) => { const k = g / q.g; return { ...q, g: Math.round(g), kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; };
 const turns = () => ui('shift')?.a || [], likes = p => ({ no: p.no, whey: latest().some(q => /whey|poudre/i.test(q.n)) });
 function ideas(x) { // une idée par repas qui reste à prendre aujourd'hui. Rien de noté : la journée entière
-  const list = mealsOf(x.T), last = Math.max(-1, ...list.map(slotOf)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
+  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(list.filter(q => slotOf(q) === i)).kcal > SIP)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
   return !list.length ? C.menu(x.t, likes(x.p), n, turns()) : open.length && x.t.kcal - x.eaten.kcal > 150 ? C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) : [];
 }
-const dish = (q, now) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul><div class="row">${now ? `<button class="go" data-ate="${q.i}">J’ai mangé ça</button>` : ''}<button data-shift="${q.i}">Autre idée</button></div>`;
+const dish = (q, now) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul>${now ? `<button class="go" data-ate="${q.i}">J’ai mangé ça</button>` : `<div class="row"><button data-shift="${q.i}">Autre idée</button></div>`}`;
 const shopList = x => C.shopping(Array.from({ length: 7 }, (_, i) => C.menu(x.t, likes(x.p), C.dayNum(x.T) + i, turns())));
 const weight = g => g >= 1000 ? fr(g / 1000, 2) + ' kg' : g + ' g';
 const shopHtml = x => `<ul class="list">${shopList(x).map(q => `<li><span>${esc(q.n)}</span><small>${q.u}</small><b>${weight(q.g)}</b></li>`).join('')}</ul><button data-a="shop">Copier la liste</button>`; // poids crus
@@ -681,6 +682,8 @@ document.addEventListener('click', e => {
   if (D.new) { food = fresh($('f-n').value); render(true); $('f-kcal').focus(); }
   if (D.again) { const q = latest().find(q => q.n === D.again); addFood([q], fday(), nowSlot()); render(); }
   if (D.copy) { opened.delete('m-' + D.copy); addFood(mealsOf(C.addDays(fday(), -1)).filter(q => slotOf(q) === +D.copy), fday(), +D.copy); render(); }
+  if (D.else) goTo('repas/noter', () => { foodMeal = +D.else; render(true); $('ai-t')?.focus(); });
+  if (D.say) tell($('f-n').value);
   if (D.ate) { const x = ctx(), q = ideas(x).find(q => q.i === +D.ate); opened.delete('m-' + q.i); addFood(q.items, x.T, q.i); render(); }
   if (D.shift) { const a = turns(); setUi('shift', { a: [0, 1, 2, 3].map(i => (a[i] || 0) + (i === +D.shift ? 1 : 0)) }); render(); }
 });
@@ -732,7 +735,7 @@ document.addEventListener('submit', async e => {
     const kg = C.r1(n('a-kg') ?? 0), old = profile().aim, min = C.lowest(X.p); if (kg < min || kg > 200) return toast(kg < min ? `${min} kg au minimum pour ta taille` : 'Vérifie ce poids');
     setProfile({ aim: aimFor(X, kg) }); goTo(back()[0]); toast(`Poids visé : ${fr(kg)} kg`, () => setProfile({ aim: old }));
   }
-  if (f === 'ffind') { const q = v('f-n').trim(); if (!q) return; food = found[0] || fresh(q); render(true); $(food.fresh ? 'f-kcal' : 'f-g').focus(); }
+  if (f === 'ffind') { const q = v('f-n').trim(); if (!q) return; if (!found[0] && sample !== null) return tell(q); food = found[0] || fresh(q); render(true); $(food.fresh ? 'f-kcal' : 'f-g').focus(); }
   if (f === 'ffood') { const q = readFood(); if (!q) return toast(food.fresh ? 'Vérifie les valeurs et la quantité' : 'Vérifie la quantité'); addFood([q], fday(), +v('f-m')); food = null; goTo('repas'); }
   if (f === 'fpass') importFile(pending.file, v('zip-pw').trim());
   if (f === 'fquick') {
@@ -748,12 +751,12 @@ document.addEventListener('submit', async e => {
     else { const o = Imports.parseQuick(s, today(), C.iso(new Date())); ok = Object.keys(o).length; addDays(o, true); }
     if (!ok) return toast('Texte non reconnu : suis le format de l’exemple'); e.target.reset(); render(); toast(s[0] === '{' ? 'Sauvegarde restaurée' : 'Données importées');
   }
-  if (f === 'fai') { const desc = v('ai-t').trim().slice(0, 1000); if (!desc) return toast('Écris ce que tu as mangé'); e.target.reset(); document.activeElement?.blur(); const day = { ...placed(desc, fday(), nowSlot()), desc }; goTo('repas', () => ask(addShot(day))); }
+  if (f === 'fai') { const t = v('ai-t'); if (t.trim()) e.target.reset(); tell(t); }
   const s = e.target.dataset.shot && shotOf(e.target.dataset.shot);
   if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Écris ce qui change'); if (!s.ids && !s.weigh) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (pics(s).length && canImg || s.desc || t) ask(s, true); else toast(s.weigh ? 'Renvoie la capture' : 'Écris ce que tu as mangé'); }
 });
 addEventListener('hashchange', () => { // d'une page à son onglet : le jour choisi reste, et on retrouve sa place
-  const old = was, then = after; was = route(); after = food = fix = weighDay = null; if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
+  const old = was, then = after; was = route(); after = food = foodMeal = fix = weighDay = null; if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
   if (!calm.matches) [...main.children].forEach((e, i) => e.id !== 'rest' && e.animate?.({ opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, { duration: 260, delay: i * 40, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)' }));
 }); addEventListener('resize', draw); addEventListener('online', flush);
 document.addEventListener('click', awake); // après l'autre écouteur : la page est déjà la nouvelle
@@ -761,8 +764,8 @@ document.addEventListener('visibilitychange', () => { flush(); if (!document.hid
 addEventListener('pagehide', flush);
 
 /* ---------- Démarrage ---------- */
-const keep = () => ({ foodDay, weighDay, metric, food, at, fields: typed('input,textarea,select') });
-const boot = d => { if (d?.fields) { ({ foodDay = null, weighDay = null, metric, food = null, at = null } = d); if (!UNIT[metric]) metric = 'w'; render(); refill(d.fields); sumFood(); } }; // nouvelle version de la page : remet l'écran et la saisie en cours
+const keep = () => ({ foodDay, foodMeal, weighDay, metric, food, at, fields: typed('input,textarea,select') });
+const boot = d => { if (d?.fields) { ({ foodDay = null, foodMeal = null, weighDay = null, metric, food = null, at = null } = d); if (!UNIT[metric]) metric = 'w'; render(); refill(d.fields); sumFood(); } }; // nouvelle version de la page : remet l'écran et la saisie en cours
 loading = !!window.claude?.use && !profile(); render();
 const hot = window.claude?.hot; hot?.snapshot?.(keep); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 const asking = window.claude?.use ? claude.use('sample').then(async s => { sample = s || null; const q = (await s?.limits().catch(() => null))?.images; canImg = q ? C.clamp(q.maxCount || 1, 1, 4) : 0; }).catch(() => { sample = null; }).then(() => soft()) : null;

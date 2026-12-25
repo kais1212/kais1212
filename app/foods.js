@@ -1,7 +1,8 @@
-// Aliments, valeurs moyennes pour 100 g : nom | kcal | protéines | glucides | lipides | rôle | étiquettes | unité
+// Aliments, valeurs moyennes pour 100 g : nom | kcal | protéines | glucides | lipides | rôle | étiquettes | unité | autres mots
 // Rôle dans les menus : P protéine, C féculent, F matière grasse, V légume, R fruit, X jamais proposé (mais disponible dans la recherche)
 // Étiquettes des menus : d matin et collation, r déjeuner et dîner, l laitage (portion plus petite)
 // Unité : grammes : singulier : pluriel ; « ! » arrondit les menus à l'unité entière
+// À la fin, d'autres mots que la recherche reconnaît
 const Foods = `
 Blanc de poulet cuit|160|31|0|3.6|P|r
 Cuisse de poulet sans peau cuite|190|27|0|8.5|X|
@@ -36,8 +37,9 @@ Fromage blanc 0 %|48|8|4|0.1|P|ld
 Yaourt nature|60|4|5|3|X||125:pot:pots
 Yaourt à la grecque|118|4.5|4|9.5|X||150:pot:pots
 Cottage cheese|98|12|3|4.2|X|
-Whey, protéine en poudre|390|78|7|6|P|ld|30:dose:doses
+Whey, protéine en poudre|390|78|7|6|P|ld|30:dose:doses|shaker isolate
 Protéine de soja en poudre|380|82|4|3|X||30:dose:doses
+Créatine|0|0|0|0|X||5:dose:doses|shaker
 Lait demi-écrémé|46|3.3|4.8|1.5|X|
 Lait entier|64|3.2|4.7|3.6|X|
 Lait fermenté, lben|42|3.3|4.2|1.3|X|
@@ -142,17 +144,17 @@ Glace|200|3.5|23|10.5|X|
 Chips|540|6|50|34|X|
 Miel|320|0.3|80|0|X|
 Confiture|245|0.4|60|0.1|X|
-Sucre|400|0|100|0|X||5:morceau:morceaux
+Sucre|400|0|100|0|X||5:cuillère à café:cuillères à café|brun roux blanc cassonade canne cuillère morceau
 Ketchup|105|1.2|24|0.1|X|
 Sauce tomate|45|1.4|6|1.4|X|
 Soda|42|0|10.6|0|X|
 Jus d’orange|43|0.7|9.5|0.1|X|
-Café ou thé sans sucre|2|0.1|0.3|0|X||150:tasse:tasses
+Café ou thé sans sucre|2|0.1|0.3|0|X||150:tasse:tasses|capsule dosette expresso espresso allongé noir tisane infusion
 Thé à la menthe sucré|30|0|7.5|0|X||120:verre:verres
 Bière 5 %|42|0.4|3|0|X|
 Vin|84|0.1|2.5|0|X|
 `.trim().split('\n').map(l => {
-  const [n, kcal, p, c, f, role, tag, unit] = l.split('|'), [g, one, many, strict] = (unit || '').split(':');
-  return { n, kcal: +kcal, p: +p, c: +c, f: +f, role, tag, ...(unit ? { u: { g: +g, one, many, strict: !!strict } } : {}) };
+  const [n, kcal, p, c, f, role, tag, unit, alt] = l.split('|'), [g, one, many, strict] = (unit || '').split(':');
+  return { n, kcal: +kcal, p: +p, c: +c, f: +f, role, tag, ...(unit ? { u: { g: +g, one, many, strict: !!strict } } : {}), ...(alt && { alt }) };
 });
 if (typeof module !== 'undefined') module.exports = Foods;

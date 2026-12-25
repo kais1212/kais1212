@@ -275,13 +275,13 @@ const Core = (() => {
     return near >= .5 && Math.abs(k - near) / k < .13 ? `${fr(near)} ${near >= 2 ? u.many : u.one}` : '';
   }
   const opens = (n, w) => new RegExp('(^|[^a-z0-9])' + w.replace(/[^a-z0-9 ]/g, '.')).test(n); // un mot de n commence par w
-  // Recherche : tous les mots tapés doivent être là. own : aliments déjà notés, pour 100 g
+  // Recherche : tous les mots tapés doivent être là, sauf les petits (« capsule de café »). own : aliments déjà notés, pour 100 g
   function search(q, own = []) {
-    const words = norm(q).split(/[^a-z0-9]+/).filter(Boolean), one = w => w.length > 3 ? w.replace(/s$/, '') : w, seen = new Set(), hit = [];
+    const every = norm(q).split(/[^a-z0-9]+/).filter(Boolean), big = every.filter(w => !/^(d|de|du|des|l|la|les?|un|une|a|aux?|et|en)$/.test(w)), words = big.length ? big : every, one = w => w.length > 3 ? w.replace(/s$/, '') : w, seen = new Set(), hit = [];
     if (words.length) for (const f of [...own, ...FOODS]) {
-      const n = norm(f.n); if (seen.has(n)) continue; seen.add(n);
-      const s = words.every(w => opens(n, w)) ? (n.startsWith(words[0]) ? 0 : 1) : words.every(w => opens(n, one(w))) ? 2 : words.every(w => n.includes(one(w))) ? 3 : 9;
-      if (s < 9) hit.push({ f, s, rank: n === words.join(' ') ? -9 : s - (f.role === 'X' ? 0 : 1) }); // d'abord le nom exact, puis tes aliments et ceux des menus
+      const n = norm(f.n), all = f.alt ? `${n} ${norm(f.alt)}` : n; if (seen.has(n)) continue; seen.add(n);
+      const s = words.every(w => opens(all, w)) ? (n.startsWith(words[0]) ? 0 : 1) : words.every(w => opens(all, one(w))) ? 2 : words.every(w => all.includes(one(w))) ? 3 : 9;
+      if (s < 9) hit.push({ f, s, rank: n === every.join(' ') ? -9 : s - (f.role === 'X' ? 0 : 1) }); // d'abord le nom exact, puis tes aliments et ceux des menus
     }
     const top = hit.filter(x => x.s < 3); // « œuf » ne doit pas proposer « bœuf »
     return (top.length ? top : hit).sort((a, b) => a.rank - b.rank).slice(0, 7).map(x => x.f);
@@ -290,7 +290,7 @@ const Core = (() => {
   /* ---------- Menus ---------- */
   // nom, part de la journée, étiquette des aliments, décalage de rotation, jours avant de changer (cuisiner une fois pour deux jours)
   const MEALS = [['Petit-déjeuner', .25, 'd', 0, 3], ['Déjeuner', .32, 'r', 1, 2], ['Collation', .15, 'd', 2, 3], ['Dîner', .28, 'r', 4, 2]];
-  const mealAt = h => h < 4 ? 3 : h < 10.5 ? 0 : h < 15 ? 1 : h < 18 ? 2 : 3; // avant 4 h, c'est encore le dîner de la veille (voir dayOf)
+  const mealAt = h => h < 4 ? 3 : h < 11.5 ? 0 : h < 15 ? 1 : h < 18 ? 2 : 3; // avant 4 h, c'est encore le dîner de la veille (voir dayOf). Le petit-déjeuner va jusqu'à 11 h 30
   // Moment dit avec des mots : « à midi », « hier soir ». Rien, plusieurs repas dans la phrase, ou « les restes d'hier », « comme hier » : m reste vide et l'heure décide
   const SAID = [/\b(ce|hier|le|au) matin\b/, /(^|\b(a|ce|hier|le|pour) )midi\b|\bdej(eune[rsz]?)?\b/, /\bgouter\b|\bcollation\b|\bapres[ -]midi\b/, /\b(ce|hier|le|au) soir\b|\bdine[rsz]?\b|\bsouper\b/];
   function whenIn(text) {
@@ -358,7 +358,7 @@ const Core = (() => {
       before.length ? `Tu as déjà estimé ce repas : ${whole(before)}.${note && ` Ta note : ${said(note)}.`} Elle corrige : ${said(fix)}. Sa correction fait foi : renvoie la liste complète, corrigée.` : fix && `Elle précise : ${said(fix)}.`,
       had.length && `Elle a déjà noté à ce repas : ${whole(had)}. Si ${photo ? 'l\'image montre' : 'elle décrit'} ce même repas, mets "deja":true et renvoie le repas entier, mis à jour avec ce que tu apprends : ce qui était noté et n'apparaît plus reste dans la liste. Si c'est autre chose qui s'ajoute (un dessert, une boisson, un autre plat), mets "deja":false et ne renvoie que ce qui s'ajoute.`,
       '\nMéthode :',
-      `- Relève tout ce qui se mange ou se boit${photo ? ', même à moitié caché ou au bord de l\'image' : ''}. Laisse de côté l'eau, le café et le thé sans sucre.`,
+      `- Relève tout ce qui se mange ou se boit${photo ? ', même à moitié caché ou au bord de l\'image' : ''}. ${photo ? 'Laisse de côté l\'eau, le café et le thé sans sucre.' : 'Laisse de côté l\'eau. Ce qui n\'a presque pas de calories (café, thé, créatine) a sa ligne aussi : elle veut retrouver tout ce qu\'elle a écrit.'}`,
       photo ? `- Quantité sur une photo : ce qui est servi, cuit, sans os, noyau, coquille ni emballage. Trouve l'échelle dans l'image (${plate ? `ses assiettes plates font ${plate} cm` : 'une assiette plate fait environ 26 cm'}, une fourchette 20 cm, un verre, une main, une canette), puis mesure chaque aliment. cm2 : la surface qu'il couvre vue de dessus, même si la photo est prise de biais, sans les vides (l'assiette entière fait ${cm2} cm²). d : ses grammes par cm², hauteur habituelle comprise, relevés sur des assiettes pesées : viande, poisson, tomates cerises 1,5 ; œufs 1,4 ; saucisse, fruits en morceaux 1,3 ; pommes de terre 1,1 ; riz, pâtes, semoule, autres légumes 1 ; pizza 0,8 ; feuilles de salade 0,3. Multiplie d par 1,5 dans un bol ou une assiette creuse, jamais parce qu'un tas paraît haut. g = cm2 × d, sans le ramener vers une portion habituelle : on voit facilement trop gros, et une grosse assiette reste une grosse assiette. Seuls un fruit entier, une tranche, un verre, un pot, l'huile et les sauces s'estiment directement en grammes, sans cm2 ni d.`
         : '- Quantité : ce qui est servi, cuit, sans os, noyau ni emballage. Si elle n\'est pas dite, prends une portion servie à table à un adulte sportif.',
       photo && '- Quantité dans un texte : une commande donne les ingrédients, rarement les poids. Prends la portion que sert ce genre d\'endroit, d\'après le nom du plat, sa taille, le nombre d\'articles (« 2x ») et de garnitures. Repères, sauce comprise : salade ou bol composé 350 à 500 g en tout, sandwich ou burger 250 à 400 g, assiette garnie 450 à 600 g. Dans un bol : viande ou poisson 100 à 120 g cuits, base de céréales 100 à 150 g, chaque garniture 20 à 50 g, sauce 30 à 50 g. Vérifie que la somme tient dans ces repères.',
@@ -387,8 +387,8 @@ const Core = (() => {
       const n = clean(q?.n, 60), g = Math.round(num(q?.g) ?? 0), v = k => Math.max(0, num(q?.[k]) ?? 0); if (!n || !(g > 0 && g <= 3000)) continue;
       if (known(n)) { items.push(portion(known(n), g)); continue; }
       const k = Math.min(1, g / (v('p') + v('c') + v('f') || 1)), [p, c, f] = ['p', 'c', 'f'].map(m => r1(v(m) * k)), sum = p * 4 + c * 4 + f * 9; // jamais plus de macros que de grammes
-      const kcal = Math.round(Math.min(g * 9, sum > v('kcal') * 1.5 ? sum : v('kcal'))); // calories absentes, ou données pour 100 g : refaites avec les macros
-      if (kcal > 0) items.push({ n: n[0].toUpperCase() + n.slice(1), g, kcal, p, c, f });
+      const kcal = Math.round(Math.min(g * 9, sum > v('kcal') * 1.5 ? sum : v('kcal'))); // calories absentes, ou données pour 100 g : refaites avec les macros. Un vrai zéro (soda sans sucre) se garde
+      if (kcal > 0 || num(q.kcal) === 0) items.push({ n: n[0].toUpperCase() + n.slice(1), g, kcal, p, c, f });
     }
     const zoom = (Array.isArray(r?.zoom) ? r.zoom : []).slice(0, 3).map(q => { // une marge autour de chaque zone : Claude vise un peu à côté
       const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(k => clamp(num(q?.[k]) ?? -1, -1, 1)), a = w * .15 + .02, b = h * .25 + .02, x0 = Math.max(0, x - a), y0 = Math.max(0, y - b);
