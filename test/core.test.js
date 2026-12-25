@@ -20,7 +20,7 @@ test('tendances : rythme, gras et maigre, fatigue', () => {
 test('pesée aberrante : ignorée, sans masquer un vrai changement', () => {
   const d = {}; for (let i = 0; i < 60; i++) d[back(i)] = { w: 82 + i * .1, bf: 22, mm: 60 }; // 0,85 % par semaine
   const base = C.stats(d, T); A.equal(C.odd(d, back(365), T).size, 0); near(base.rate, -.7, .01);
-  for (const i of [0, 3, 12, 27]) { const s = C.stats({ ...d, [back(i)]: { w: 76.5, bf: 12, mm: 70 } }, T); A.deepEqual([...C.odd({ ...d, [back(i)]: { w: 76.5 } }, back(365), T)], [back(i)]); near(s.rate, base.rate, .03); near(s.w, base.w, .11); near(s.bf, 22, .01); A.equal(s.mm, 60); }
+  for (const i of [0, 3, 12, 27]) { const s = C.stats({ ...d, [back(i)]: { w: 76.5, bf: 12, mm: 70 } }, T); A.deepEqual([...C.odd({ ...d, [back(i)]: { w: 76.5 } }, back(365), T)], [back(i)]); near(s.rate, base.rate, .03); near(s.w, base.w, .11); near(s.bf, 22, .01); A.deepEqual([s.now, s.wd, s.fat, s.mm], i ? [82, T, 22, 60] : [82.1, back(1), 22, 60]); } // le poids affiché non plus ne vient pas d'elle
   const scale = {}; for (let i = 0; i < 40; i++) scale[back(i)] = { w: i < 12 ? 77 : 82 }; near(C.stats(scale, T).w, 77, .01); // nouvelle balance : acceptée une fois confirmée
   A.equal(C.odd({ [T]: { w: 70 }, [back(4)]: { w: 82 }, [back(8)]: { w: 82 } }, back(365), T).size, 0); // trop peu de voisines pour juger
 });
@@ -48,7 +48,7 @@ test('phase : perdre jusqu’au poids visé, puis le garder, sans changer d’av
   const swing = []; for (let i = 0; i < 40; i++) swing.push(80 + Math.sin(i) * 1.4); const seen = swing.map((_, i) => run(80, 90, 80, ...swing.slice(0, i + 1))); A.deepEqual([...new Set(seen)], ['maintien']);
 });
 test('chemin vers le poids visé : arrivée au rythme prévu, puis au rythme réel', () => {
-  const st = (w, rate, ...l) => ({ w, bf: 30, steps: 8000, rate, kg: l.length ? l : [{ d: T, v: w }] }), road = (s, d = T, kg = 94) => C.road({ kg, d }, s, C.targets(P, s, {}, T), T);
+  const st = (w, rate, ...l) => ({ w, now: w, bf: 30, steps: 8000, rate, kg: l.length ? l : [{ d: T, v: w }] }), road = (s, d = T, kg = 94) => C.road({ kg, d }, s, C.targets(P, s, {}, T), T);
   const a = road(st(102, null)); A.deepEqual([a.from, a.lost, a.left], [102, 0, 8]); near(a.pace, .55, .15); let w = 102, n = 0; while (w > 94) { w -= a.pace / 7 * w / 102; n++; } near(a.days, n, 2); A.equal(a.eta, C.addDays(T, a.days)); // jour après jour, on arrive bien à cette date
   const l = [{ d: back(40), v: 104.4 }, { d: back(36), v: 104 }, { d: back(20), v: 103 }, { d: T, v: 102 }], b = road(st(102, -.4, ...l), back(35)); A.deepEqual([b.from, b.lost, b.pace], [104, 2, .4]); A.ok(b.days > a.days); // première semaine passée depuis quatre semaines : le rythme mesuré
   A.equal(road(st(102, -.4, ...l), back(33)).pace, a.pace); near(road(st(102, -2, ...l), back(35)).pace, a.pace * 1.3, .001); // trop tôt, ou trop vite pour durer
@@ -57,9 +57,9 @@ test('chemin vers le poids visé : arrivée au rythme prévu, puis au rythme ré
   const s = st(94.2, 0, ...l), end = C.road({ kg: 94, d: back(40) }, s, C.targets({ ...P, goal: 'maintien' }, s, {}, T), T); A.deepEqual([end.eta, end.days, end.lost], [null, null, 10.2]);
   const m = st(70, null), gain = C.road({ kg: 74, d: T }, m, C.targets({ ...P, goal: 'masse' }, { ...m, bf: 12 }, {}, T), T); A.ok(gain.pace < 0 && gain.left === -4 && gain.days > 60, JSON.stringify(gain));
 });
-test('poids lissé : une pesée isolée compte seule, une semaine se moyenne', () => {
+test('poids : l’app montre la dernière pesée, les calculs prennent la moyenne de la semaine', () => {
   const s = C.stats({ [back(30)]: { w: 90 }, [back(6)]: { w: 88 }, [back(3)]: { w: 87 }, [T]: { w: 86.6 } }, T); A.deepEqual(s.kg, [{ d: back(30), v: 90 }, { d: back(6), v: 88 }, { d: back(3), v: 87.5 }, { d: T, v: 87.2 }]);
-  for (const l of [[71, 71.1], [73.3, 73.4], [72.5, 72.6]]) { const q = C.stats({ [back(1)]: { w: l[0] }, [T]: { w: l[1] } }, T), r = C.road({ kg: 70, d: T }, q, C.targets(P, q, {}, T), T); A.equal(q.w, l[1]); A.equal(r.left, C.r1(l[1] - 70)); } // moyenne entre deux dixièmes : le poids affiché et ce qu'il reste à perdre tombent juste
+  A.deepEqual([s.now, s.w], [86.6, 87.2]); for (const l of [[71, 71.1], [73.3, 72.4], [74.6, 72.5]]) { const q = C.stats({ [back(1)]: { w: l[0], bf: 20 }, [T]: { w: l[1], bf: 19 } }, T), r = C.road({ kg: 70, d: T }, q, C.targets(P, q, {}, T), T); A.deepEqual([q.now, q.fat, q.bf], [l[1], 19, 19.5]); A.equal(r.left, C.r1(l[1] - 70)); } // le poids affiché et ce qu'il reste à perdre tombent juste
 });
 test('calories : macros cohérentes et garde-fous', () => {
   const st = { w: 82, bf: 23, steps: 8000, rate: null }, t = C.targets(P, st, {}, T);
@@ -141,6 +141,12 @@ test('programme : adapté à l’ancienneté et au choix d’exercice', () => {
   const pick = w => C.program({ ...P, swaps: { squ: w } }, 'maintien', T).sessions[2].ex[0].name;
   A.equal(pick('Hack squat'), 'Hack squat'); A.equal(pick(1), 'Hack squat'); A.equal(pick('Inconnu'), 'Squat barre');
   A.equal(C.program({ ...P, equip: 'corps', swaps: { squ: 'Hack squat' } }, 'maintien', T).sessions[2].ex[0].name, 'Squat bulgare'); // pas de machine à la maison
+  // Les jambes se remplacent aussi par un autre muscle : ses séries, ses répétitions et son repos sont ceux du nouvel exercice, jamais deux fois dans la séance
+  const legs = (swaps, equip = 'salle') => C.program({ ...P, equip, swaps }, 'seche', T), hip = 'Hip thrust machine', [a, b] = [legs({}), legs({ leg: hip })], q = b.sessions[2].ex[4];
+  A.deepEqual([q.id, q.name, q.g, q.lo, q.hi, q.rest, q.kind], ['leg', hip, 'Ischios et fessiers', 8, 12, 120, 'm']); A.equal(b.volume['Ischios et fessiers'] - a.volume['Ischios et fessiers'], q.sets); A.equal(a.volume.Quadriceps - b.volume.Quadriceps, q.sets);
+  A.deepEqual(q.alts, ['Leg extension', 'Fentes arrière haltères']); A.ok(q.more.includes(hip)); A.ok(b.sessions[2].ex.every(e => e.id === 'leg' || !e.more.includes(hip))); A.ok(a.sessions[2].ex.every(e => e.more.includes(hip)));
+  A.deepEqual(legs({ leg: hip, mol: hip }).sessions[2].ex.filter(e => e.name === hip).map(e => e.id), ['leg']); A.ok(legs({ leg: hip }, 'corps').sessions[2].ex.every(e => e.name !== hip));
+  for (const s of a.sessions) { A.equal(new Set(s.ex.map(e => e.name)).size, s.ex.length); for (const e of s.ex) { A.ok(!e.more.some(n => e.alts.includes(n))); if (!['Legs', 'Bas'].includes(s.name)) A.deepEqual(e.more, []); } }
 });
 test('cycle : avance avec les séances faites, repart après deux semaines d’arrêt', () => {
   const at = (n, step = 2) => Array.from({ length: n }, (_, i) => ({ d: C.addDays('2026-10-01', i * step) })), w = (l, today) => { const c = C.cycle({ ...P, start: '2026-10-01' }, l, today); return [c.week, c.done]; };

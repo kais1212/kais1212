@@ -57,7 +57,8 @@ const Core = (() => {
     const sd = last('steps')?.d ?? null, seen = [sd, last('cardio')?.d].filter(Boolean).sort().pop(), ago = seen ? gap(seen, today) : 0;
     const w = avg('w', 6) ?? last('w')?.v;
     return {
-      w: w == null ? null : r1(w), wd: last('w')?.d ?? null, bf: avg('bf', 13) ?? last('bf')?.v ?? null, mm: last('mm')?.v ?? null,
+      now: last('w')?.v ?? null, wd: last('w')?.d ?? null, fat: last('bf')?.v ?? null, mm: last('mm')?.v ?? null, // ce qu'a dit la balance : c'est ce que l'app affiche
+      w: w == null ? null : r1(w), bf: avg('bf', 13) ?? last('bf')?.v ?? null, // les moyennes ne servent qu'aux calculs : les calories ne changent pas avec l'eau du jour
       steps: avg('steps', ago + 13, ago), sd, sleep: avg('sleep', 6), rhr: avg('rhr', 13), cardio: from('cardio', ago + 27, ago).reduce((s, p) => s + p.v, 0) / 28,
       rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, kg, log,
       pulseUp: up >= 7 ? { by: Math.round(up), now: Math.round(mean(now.map(p => p.v))) } : null
@@ -83,12 +84,12 @@ const Core = (() => {
     }
     return { goal, since };
   }
-  // Le chemin : parti de from kg, il en reste left. eta : jour d'arrivée au rythme des 28 derniers jours, dès qu'ils commencent après la première semaine, qui fait surtout perdre de l'eau ; avant, au rythme prévu par les calories
+  // Le chemin : parti de from kg, il en reste left depuis la dernière pesée. eta : jour d'arrivée au rythme des 28 derniers jours, dès qu'ils commencent après la première semaine, qui fait surtout perdre de l'eau ; avant, au rythme prévu par les calories
   function road(aim, st, t, today) {
     const from = st.kg.filter(q => q.d <= aim.d).pop()?.v ?? st.kg[0]?.v ?? st.w, left = st.w - aim.kg, plan = (t.tdee - t.kcal) / 1100, real = st.rate != null && gap(aim.d, today) >= 34;
     const days = pace => { const k = pace / st.w; return t.goal !== 'maintien' && left * k > 0 ? Math.max(1, Math.round(Math.log(st.w / aim.kg) / -Math.log(1 - k) * 7)) : null; };
     const pace = real ? (Math.abs(st.rate) > Math.abs(plan) * 1.3 && st.rate * plan < 0 ? plan * 1.3 : -st.rate) : plan, n = days(pace); // plus vite que prévu ne dure pas : 1,3 fois le rythme prévu au plus
-    return { ...aim, from, lost: r1(from - st.w), left: r1(left), pace, days: n ?? days(plan), eta: n && n <= 400 ? addDays(today, n) : null };
+    return { ...aim, from, lost: r1(from - st.w), left: r1(st.now - aim.kg), pace, days: n ?? days(plan), eta: n && n <= 400 ? addDays(today, n) : null };
   }
 
   /* ---------- Calories et macros ---------- */
@@ -161,6 +162,7 @@ const Core = (() => {
   // Sa répartition : Push, Pull, Legs, Haut le quatrième jour de la semaine, et Bas s'il y en a un cinquième.
   // Les gros exercices de Haut et de Bas ne sont pas ceux des trois premiers jours : chacun progresse sans la fatigue de l'autre
   const SPLIT = [['Push', 'dvh dvi epv ecp epl tri tr2'], ['Pull', 'tra tih plo epa bic bi2 abd'], ['Legs', 'squ rdl prs isc leg mol'], ['Haut', 'dvm row tiv ecp epl bic tri'], ['Bas', 'hac fes isc leg mol abd']];
+  const low = g => ['Quadriceps', 'Ischios et fessiers', 'Mollets'].includes(g); // bas du corps
   const PHASE = [['Départ', 3], ['Volume', 2], ['Volume', 2], ['Intensité', 1], ['Décharge', 4]], PAUSE = 14, RUN = 10; // RUN : minutes de tapis à la fin de chaque séance
 
   // Le cycle avance avec les séances faites, pas avec le calendrier : 3 séances une semaine et 5 la suivante ne le dérèglent pas
@@ -192,11 +194,15 @@ const Core = (() => {
     };
     const weeks = PHASE.map(([n, r], w) => ({ n, rir: r, sets: usual.reduce((s, q) => s + q[1].split(' ').reduce((t, _, i) => t + count(q[0], i, w), 0), 0) }));
     const sessions = SPLIT.map(([name, ids]) => {
-      const ex = ids.split(' ').map((id, i) => {
-        const [g, help, lo, hi, rest, list] = SLOT[id], alts = list.filter(a => a[1].includes(eq)), want = p.swaps?.[id];
-        const a = alts.find(q => q[0] === want) || alts[(Number.isInteger(want) ? want : 0) % alts.length], n = count(name, i, c.week), sets = light ? Math.max(2, n - 1) : n;
+      // more : pour les jambes, ce qu'il peut faire d'un autre muscle, pris dans les places que la séance n'a pas. Un hip thrust mis au lieu du leg extension garde ses muscles, ses répétitions et son repos
+      const here = ids.split(' '), can = a => a[1].includes(eq), names = new Set(here.flatMap(id => SLOT[id][5].map(a => a[0]))), other = {}, taken = new Set();
+      for (const k in SLOT) if (!here.includes(k) && low(SLOT[k][0])) for (const a of SLOT[k][5]) if (can(a) && !names.has(a[0])) other[a[0]] ??= [k, a];
+      const ex = here.map((id, i) => {
+        const alts = SLOT[id][5].filter(can), want = p.swaps?.[id], legs = low(SLOT[id][0]), far = legs && !taken.has(want) && other[want]; if (far) taken.add(want);
+        const [g, help, lo, hi, rest] = SLOT[far ? far[0] : id], more = legs ? Object.keys(other).filter(q => !here.some(k => k !== id && p.swaps?.[k] === q)) : [];
+        const a = far?.[1] || alts.find(q => q[0] === want) || alts[(Number.isInteger(want) ? want : 0) % alts.length], n = count(name, i, c.week), sets = light ? Math.max(2, n - 1) : n;
         const rir = deload ? 4 : Math.max(1, reserve - (rest <= 75 ? 1 : 0) + (level ? 0 : 1));
-        return { id, name: a[0], kind: a[2], alts: alts.map(q => q[0]), g, help, sets, lo, hi, rest, rir };
+        return { id, name: a[0], kind: a[2], alts: alts.map(q => q[0]), more, g, help, sets, lo, hi, rest, rir };
       });
       return { name, ex, min: round((480 + ex.reduce((s, e) => s + e.sets * (e.rest + 40) + 60, 0)) / 60 + RUN, 5) };
     });
