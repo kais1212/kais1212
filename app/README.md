@@ -39,6 +39,7 @@ Les images sont réduites dans le navigateur, sans date ni position, puis envoy�
 | `app/import.js` | lecture des exports Santé et Zepp Life, déchiffrement compris |
 | `app/foods.js` | base d'aliments, valeurs moyennes pour 100 g, et les autres mots que la recherche reconnaît |
 | `app/app.js` | écrans, stockage, synchronisation |
+| `app/logo.svg`, `app/logo.png` | logo : la barre posée au sommet, devant le soleil. Pas chargé par l'app |
 
 ## Tests
 
@@ -51,6 +52,7 @@ Les images sont réduites dans le navigateur, sans date ni position, puis envoy�
 - Zepp Life n'envoie rien tout seul à une page web : entre deux imports, une capture de son écran suffit. La lecture a été essayée avec de vraies réponses de Claude, sur des écrans dessinés pour l'essai.
 - L'écran allumé demande iOS 16.4 ou plus récent. Sur claude.ai, Chrome sur ordinateur le refuse : l'app marche alors sans.
 - Un `.zip` demande iOS 16.4 ou plus récent.
+- L'icône posée sur l'écran d'accueil depuis Safari est choisie par claude.ai, dans sa propre liste de dessins. Pour y mettre `app/logo.png`, il faut un raccourci iOS (« Ouvrir les URL », puis « Ajouter à l'écran d'accueil » avec cette image) : l'app s'ouvre alors dans Safari, sans le plein écran.
 - Les quantités lues sur une image sont des estimations : une photo cache l'huile et les épaisseurs, une commande donne rarement les poids. Les repères de portions donnés à Claude (grammes par cm²) viennent d'assiettes pesées de la base publique [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k), puis ont été réglés sur de vraies réponses. Mesuré ensuite avec de vraies réponses sur 21 autres plats de cette base. Photo de dessus : 20 % d'écart moyen sur le poids, 32 % sur les calories. Photo de biais : 26 % et 42 %. Quelques fiches de la base ont des calories douteuses, le poids est la mesure la plus sûre. Les tests automatiques, eux, utilisent des réponses fabriquées.
 - Estimations pour adulte en bonne santé, sans valeur médicale.
 - Ce dépôt est public : ne jamais y déposer d'export de santé.
