@@ -40,18 +40,19 @@ test('poids visé proposé : du gras en moins, tout le muscle gardé, jamais tro
   for (const height of [160, 180, 198]) for (let w = 45; w < 150; w += 5) for (const bf of [null, 8, 16, 19, 24, 35]) { const kg = aim(w, bf, { height }), bmi = kg / (height / 100) ** 2; A.ok(bmi >= 20, `${height} cm, ${w} kg, ${bf} % : ${kg}`); A.ok(kg <= Math.max(w + .5, C.lowest({ height }))); if (bf > 17 && kg > C.lowest({ height })) near(kg * (bf > 22 ? .8 : .85), w * (1 - bf / 100), .5); }
 });
 test('phase : perdre jusqu’au poids visé, puis le garder, sans changer d’avis d’un jour à l’autre', () => {
-  const run = (kg, ...l) => C.phase({ kg, d: back(l.length) }, { kg: l.map((v, i) => ({ d: back(l.length - i), v })), w: l[l.length - 1] });
+  const run = (kg, ...l) => C.phase({ kg, d: back(l.length) }, { kg: l.map((v, i) => ({ d: back(l.length - i), v })), w: l[l.length - 1], wd: T }).goal;
   A.deepEqual([run(80, 90), run(80, 80.4), run(80, 75)], ['seche', 'maintien', 'masse']); A.deepEqual([run(80, 90, 85, 80.1), run(80, 90, 85, 80), run(80, 75, 78, 80.2)], ['seche', 'maintien', 'maintien']);
   A.deepEqual([run(80, 90, 80, 81.4), run(80, 90, 80, 81.6), run(80, 90, 80, 81.6, 80.4), run(80, 90, 79.9, 78.6)], ['maintien', 'seche', 'seche', 'maintien']); // arrivé : 1,5 kg de marge avant de repartir
-  A.equal(C.phase({ kg: 80, d: back(5) }, { kg: [{ d: back(90), v: 78 }, { d: back(5), v: 90 }], w: 90 }), 'seche'); // ce qu'il pesait avant le départ ne compte pas
+  A.equal(C.phase({ kg: 80, d: back(5) }, { kg: [{ d: back(90), v: 78 }, { d: back(5), v: 90 }], w: 90, wd: back(5) }).goal, 'seche'); // ce qu'il pesait avant le départ ne compte pas
+  const day = (...l) => C.phase({ kg: 80, d: back(9) }, { kg: l.map((v, i) => ({ d: back(9 - i), v })), w: l[l.length - 1], wd: back(10 - l.length) }); A.deepEqual(day(90, 85, 82), { goal: 'seche', since: back(9) }); A.deepEqual(day(90, 82, 80, 79.8, 80.6), { goal: 'maintien', since: back(7) }); A.deepEqual(day(90, 82, 80, 79.8, 81.7), { goal: 'seche', since: back(5) }); // since : le jour où la phase a changé
   const swing = []; for (let i = 0; i < 40; i++) swing.push(80 + Math.sin(i) * 1.4); const seen = swing.map((_, i) => run(80, 90, 80, ...swing.slice(0, i + 1))); A.deepEqual([...new Set(seen)], ['maintien']);
 });
 test('chemin vers le poids visé : arrivée au rythme prévu, puis au rythme réel', () => {
   const st = (w, rate, ...l) => ({ w, bf: 30, steps: 8000, rate, kg: l.length ? l : [{ d: T, v: w }] }), road = (s, d = T, kg = 94) => C.road({ kg, d }, s, C.targets(P, s, {}, T), T);
   const a = road(st(102, null)); A.deepEqual([a.from, a.lost, a.left], [102, 0, 8]); near(a.pace, .55, .15); let w = 102, n = 0; while (w > 94) { w -= a.pace / 7 * w / 102; n++; } near(a.days, n, 2); A.equal(a.eta, C.addDays(T, a.days)); // jour après jour, on arrive bien à cette date
-  const l = [{ d: back(40), v: 104.4 }, { d: back(30), v: 104 }, { d: back(20), v: 103 }, { d: T, v: 102 }], b = road(st(102, -.4, ...l), back(28)); A.deepEqual([b.from, b.lost, b.pace], [104, 2, .4]); A.ok(b.days > a.days); // quatre semaines passées : le rythme mesuré
-  A.equal(road(st(102, -.4, ...l), back(26)).pace, a.pace); near(road(st(102, -2, ...l), back(28)).pace, a.pace * 1.3, .001); // trop tôt, ou trop vite pour durer
-  const up = road(st(102, .3, ...l), back(28)); A.equal(up.eta, null); A.equal(up.days, a.days); // il remonte : aucune date promise
+  const l = [{ d: back(40), v: 104.4 }, { d: back(36), v: 104 }, { d: back(20), v: 103 }, { d: T, v: 102 }], b = road(st(102, -.4, ...l), back(35)); A.deepEqual([b.from, b.lost, b.pace], [104, 2, .4]); A.ok(b.days > a.days); // première semaine passée depuis quatre semaines : le rythme mesuré
+  A.equal(road(st(102, -.4, ...l), back(33)).pace, a.pace); near(road(st(102, -2, ...l), back(35)).pace, a.pace * 1.3, .001); // trop tôt, ou trop vite pour durer
+  const up = road(st(102, .3, ...l), back(35)); A.equal(up.eta, null); A.equal(up.days, a.days); // il remonte : aucune date promise
   const far = road(st(120, null), T, 80); A.equal(far.eta, null); A.ok(far.days > 400); // plus d'un an : pas de date
   const s = st(94.2, 0, ...l), end = C.road({ kg: 94, d: back(40) }, s, C.targets({ ...P, goal: 'maintien' }, s, {}, T), T); A.deepEqual([end.eta, end.days, end.lost], [null, null, 10.2]);
   const m = st(70, null), gain = C.road({ kg: 74, d: T }, m, C.targets({ ...P, goal: 'masse' }, { ...m, bf: 12 }, {}, T), T); A.ok(gain.pace < 0 && gain.left === -4 && gain.days > 60, JSON.stringify(gain));
@@ -74,8 +75,32 @@ test('calories : macros cohérentes et garde-fous', () => {
 test('dépense mesurée : les jours notés à moitié ne comptent pas', () => {
   const d = {}, full = {}, half = {}; for (let i = 1; i <= 28; i++) { d[back(i)] = { w: 82 + i * .05, bf: 23 }; full[back(i)] = { kcal: 2400, n: 4 }; half[back(i)] = { kcal: 900, n: 1 }; }
   const st = { ...C.stats(d, T), steps: 8000 }, m = C.targets(P, st, full, T);
-  A.ok(m.measured); A.equal(m.full, 28); near(m.tdee, 2750, 60);
+  A.ok(m.measured); A.equal(m.full, 28); near(m.tdee, 2680, 15); // entre l'estimation, 2 540, et ce que disent repas et pesées, 2 785
   const h = C.targets(P, st, half, T); A.equal(h.measured, false); A.equal(h.full, 0); A.equal(h.tdee, C.targets(P, st, {}, T).tdee);
+});
+// Quelqu'un qui mange sa cible du jour et dont la vraie dépense est connue : part fois l'estimation. Il perd vite 2 kg d'eau au début, et ses pesées bougent de 0,4 kg
+function diet(part, o = {}) {
+  const body = {}, meals = {}, out = [], from = '2027-01-06'; let w = 100, wet = 0;
+  for (let i = -25; i <= 98; i++) {
+    const d = C.addDays(from, i), off = o.away && i >= 50 && i < 64, hold = o.hold && i >= 50, p = { ...P, goal: hold ? 'maintien' : 'seche', since: hold ? C.addDays(from, 50) : from }; wet += i < 0 ? 0 : ((hold ? 0 : 2) - wet) / 4;
+    body[d] = { steps: 8000, bf: 30, ...(i % 2 && !off ? { w: C.r1(w - wet + .4 * Math.sin(i * 2.3)) } : {}) }; if (i < 0) continue;
+    const st = C.stats(body, d), t = C.targets(p, st, meals, d), real = part * C.targets(p, st, {}, d).tdee; out.push({ i, d, ...t, off: t.tdee - real });
+    const eat = t.kcal * (off ? 1.4 : 1); if (!off) meals[d] = { kcal: eat, n: 4 }; w += (eat - real) / 7700;
+  }
+  return out;
+}
+test('dépense mesurée : l’eau perdue au début n’est pas prise pour de la graisse', () => {
+  for (const part of [1, .88, 1.12]) {
+    const l = diet(part), say = l.filter(q => q.i % 7 === 0).map(q => Math.round(q.off)).join(' '); A.ok(l.slice(0, 18).every(q => !q.measured) && l.slice(28).every(q => q.measured), say); // trois semaines environ
+    for (const q of l) A.ok(Math.abs(q.off) < Math.abs(1 - part) * 2900 + 70, `${part}, jour ${q.i} : ${say}`); for (const q of l.slice(56)) A.ok(Math.abs(q.off) < 90, `${part}, jour ${q.i} : ${say}`); // jamais pire que l'estimation, puis juste
+  }
+});
+test('dépense mesurée : la cible change le lundi, à peine les autres jours', () => {
+  const l = diet(.88).slice(21), jump = l.slice(1).map((q, i) => ({ d: q.d, by: Math.abs(q.kcal - l[i].kcal) })), monday = d => new Date(d + 'T12:00:00Z').getUTCDay() === 1;
+  A.ok(Math.max(...jump.filter(q => !monday(q.d)).map(q => q.by)) <= 20, JSON.stringify(jump)); A.ok(jump.filter(q => monday(q.d)).some(q => q.by > 30));
+});
+test('dépense mesurée : vacances sans rien noter et passage au maintien ne la faussent pas', () => {
+  for (const o of [{ away: true }, { hold: true }]) for (const part of [1, .88]) { const l = diet(part, o).slice(50); for (const q of l) A.ok(q.measured && Math.abs(q.off) < 130, `${JSON.stringify(o)} ${part}, jour ${q.i} : ${l.filter(q => q.i % 7 === 0).map(q => Math.round(q.off)).join(' ')}`); }
 });
 
 /* ---------- Programme ---------- */

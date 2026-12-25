@@ -39,7 +39,7 @@ const Core = (() => {
       if (p.length < 4 || gap(p[0], end) < 21) return null;
       const a = p.filter(d => d < addDays(p[0], 7)), b = p.filter(d => d > addDays(end, -7));
       const f = l => mean(l.map(d => days[d].w * days[d].bf / 100)), m = l => mean(l.map(d => days[d].w * (1 - days[d].bf / 100)));
-      return { fat: r1(f(b) - f(a)), lean: r1(m(b) - m(a)), days: gap(p[0], end) };
+      return { fat: r1(f(b) - f(a)), lean: r1(m(b) - m(a)), days: gap(p[0], end), from: p[0] };
     })();
     const log = from('w', 730), kg = log.map((p, i) => { // poids lissé sur 7 jours, à chaque pesée
       let sum = 0, n = 0; for (let j = i; j >= 0 && gap(log[j].d, p.d) < 7; j--) { sum += log[j].v; n++; }
@@ -56,7 +56,7 @@ const Core = (() => {
     return {
       w: w == null ? null : r1(w), wd: last('w')?.d ?? null, bf: avg('bf', 13) ?? last('bf')?.v ?? null, mm: last('mm')?.v ?? null,
       steps: avg('steps', ago + 13, ago), sd, sleep: avg('sleep', 6), rhr: avg('rhr', 13), cardio: from('cardio', ago + 27, ago).reduce((s, p) => s + p.v, 0) / 28,
-      rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, kg,
+      rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, kg, log,
       pulseUp: up >= 7 ? { by: Math.round(up), now: Math.round(mean(now.map(p => p.v))) } : null
     };
   }
@@ -69,37 +69,49 @@ const Core = (() => {
     return Math.max(lowest(p), Math.round(to == null ? Math.min(st.w, 25 * (p.height / 100) ** 2) : st.w * (100 - st.bf) / (100 - to)));
   }
   // Au-dessus du poids visé, on en perd ; en dessous, on en prend ; arrivé, on le garde. 1,5 kg de marge ensuite : l'objectif ne change pas d'avis d'un jour à l'autre
-  function phase(aim, st) { // aim : { kg, d : jour du départ }
-    let g = null;
-    for (const v of [...st.kg.filter(q => q.d >= aim.d).map(q => q.v), st.w]) {
-      const more = v - aim.kg;
-      if (!g) g = more > .5 ? 'seche' : more < -.5 ? 'masse' : 'maintien';
-      else if (g === 'seche' && more <= 0 || g === 'masse' && more >= 0) g = 'maintien';
-      else if (g === 'maintien' && Math.abs(more) > 1.5) g = more > 0 ? 'seche' : 'masse';
+  function phase(aim, st) { // aim : { kg, d : jour du départ }. since : jour où cette phase a commencé
+    let goal = null, since = aim.d;
+    for (const q of [...st.kg.filter(q => q.d >= aim.d), { d: st.wd, v: st.w }]) {
+      const more = q.v - aim.kg, old = goal;
+      if (!goal) goal = more > .5 ? 'seche' : more < -.5 ? 'masse' : 'maintien';
+      else if (goal === 'seche' && more <= 0 || goal === 'masse' && more >= 0) goal = 'maintien';
+      else if (goal === 'maintien' && Math.abs(more) > 1.5) goal = more > 0 ? 'seche' : 'masse';
+      if (old && old !== goal) since = q.d;
     }
-    return g;
+    return { goal, since };
   }
-  // Le chemin : parti de from kg, il en reste left. eta : jour d'arrivée au rythme des 28 derniers jours, dès qu'ils sont tous après le départ ; avant, au rythme prévu par les calories
+  // Le chemin : parti de from kg, il en reste left. eta : jour d'arrivée au rythme des 28 derniers jours, dès qu'ils commencent après la première semaine, qui fait surtout perdre de l'eau ; avant, au rythme prévu par les calories
   function road(aim, st, t, today) {
-    const from = st.kg.filter(q => q.d <= aim.d).pop()?.v ?? st.kg[0]?.v ?? st.w, left = st.w - aim.kg, plan = (t.tdee - t.kcal) / 1100, real = st.rate != null && gap(aim.d, today) >= 27;
+    const from = st.kg.filter(q => q.d <= aim.d).pop()?.v ?? st.kg[0]?.v ?? st.w, left = st.w - aim.kg, plan = (t.tdee - t.kcal) / 1100, real = st.rate != null && gap(aim.d, today) >= 34;
     const days = pace => { const k = pace / st.w; return t.goal !== 'maintien' && left * k > 0 ? Math.max(1, Math.round(Math.log(st.w / aim.kg) / -Math.log(1 - k) * 7)) : null; };
-    const pace = real ? (Math.abs(st.rate) > Math.abs(plan) * 1.3 && st.rate * plan < 0 ? plan * 1.3 : -st.rate) : plan, n = days(pace); // les premiers kilos partent vite, avec de l'eau : ils ne promettent pas la suite
+    const pace = real ? (Math.abs(st.rate) > Math.abs(plan) * 1.3 && st.rate * plan < 0 ? plan * 1.3 : -st.rate) : plan, n = days(pace); // plus vite que prévu ne dure pas : 1,3 fois le rythme prévu au plus
     return { ...aim, from, lost: r1(from - st.w), left: r1(left), pace, days: n ?? days(plan), eta: n && n <= 400 ? addDays(today, n) : null };
   }
 
   /* ---------- Calories et macros ---------- */
+  // Dépense réelle, comparée à l'estimation burn : ce qui est mangé, corrigé par l'évolution du poids sur les mêmes jours. full : jours notés en entier.
+  // Une période : pas de trou de plus d'une semaine, et une seule phase. Sa première semaine ne compte pas, le poids y bouge surtout avec l'eau.
+  // Chacune pèse selon sa précision (0,8 kg par pesée), l'estimation aussi (12 %). Revu chaque lundi : la cible ne change pas tous les jours
+  function learn(full, intake, log, burn, since, today) {
+    const monday = addDays(today, -(dayNum(today) + 3) % 7), runs = [];
+    full.filter(d => d < monday).forEach((d, i, l) => { if (!i || gap(l[i - 1], d) > 7 || l[i - 1] < since && d >= since) runs.push([]); runs[runs.length - 1].push(d); });
+    let all = .12 ** -2, sum = all, seen = false;
+    for (const r of runs) {
+      const end = addDays(r[r.length - 1], 1), from = [addDays(r[0], 7), addDays(end, -56)].sort()[1], w = log.filter(q => q.d >= from && q.d <= end), x = w.map(q => dayNum(q.d)), mid = mean(x), long = x[x.length - 1] - x[0];
+      const eat = r.filter(d => dayNum(d) >= x[0] && dayNum(d) < x[x.length - 1]); if (w.length < 4 || long < 11 || eat.length < Math.max(9, long / 2)) continue;
+      const base = burn(mean(w.map(q => q.v))), real = mean(eat.map(d => intake[d].kcal)) - slope(w) * 7700, sure = x.reduce((s, v) => s + (v - mid) ** 2, 0) * (base / .8 / 7700) ** 2;
+      sum += clamp(real / base, .7, 1.3) * sure; all += sure; seen = true;
+    }
+    return seen && sum / all;
+  }
   // intake : { jour: { kcal, n : nombre de repas notés } }
   function targets(p, st, intake, today) {
     const w = st.w; if (!w || !p.height || !p.age) return null;
-    const bmr = st.bf != null ? 370 + 21.6 * w * (1 - st.bf / 100) : 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5);
-    const formula = bmr * 1.2 + Math.max(0, (st.steps ?? 6000) - 2000) * .0005 * w + p.freq * 4.5 * w / 7 + (st.cardio || 0) * .05 * w;
-    // Dépense réelle : ce que tu manges, corrigé par l'évolution du poids. Un jour noté à moitié fausserait tout : il ne compte pas
-    const full = Object.keys(intake).filter(d => { const x = intake[d]; return d >= addDays(today, -28) && d < today && x.kcal > bmr * .7 && (x.n > 2 || x.kcal > bmr * 1.1); });
-    let tdee = formula; const measured = st.rate != null && full.length >= 12;
-    if (measured) {
-      const real = mean(full.map(d => intake[d].kcal)) - st.rate * 1100, trust = clamp((full.length - 6) / 20, .3, .75);
-      tdee = formula * (1 - trust) + clamp(real, formula * .75, formula * 1.25) * trust;
-    }
+    const rest = w => st.bf != null ? 370 + 21.6 * w * (1 - st.bf / 100) : 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5), bmr = rest(w);
+    const burn = w => rest(w) * 1.2 + Math.max(0, (st.steps ?? 6000) - 2000) * .0005 * w + p.freq * 4.5 * w / 7 + (st.cardio || 0) * .05 * w;
+    // Un jour noté à moitié fausserait tout : il ne compte pas
+    const full = Object.keys(intake).filter(d => { const x = intake[d]; return d > addDays(today, -180) && d < today && x.kcal > bmr * .7 && (x.n > 2 || x.kcal > bmr * 1.1); }).sort();
+    const real = learn(full, intake, st.log || [], burn, p.since || '', today), tdee = burn(w) * (real || 1);
     let goal = p.goal, note = '';
     if (goal === 'seche' && (p.age < 18 || w / (p.height / 100) ** 2 < 18.5)) {
       goal = 'maintien'; note = p.age < 18 ? 'Pas de déficit calorique avant 18 ans : objectif ramené au maintien.' : 'Ton IMC est déjà bas : pas de déficit, objectif ramené au maintien.';
@@ -110,7 +122,7 @@ const Core = (() => {
     const ref = Math.min(w, 27 * (p.height / 100) ** 2); // évite des protéines excessives en cas de surpoids
     const lean = st.bf != null ? w * (1 - st.bf / 100) : null; // masse grasse connue : les protéines suivent la masse maigre
     const prot = Math.round(lean ? clamp(lean * (goal === 'seche' ? 2.6 : 2.1), ref * 1.6, ref * 2.2) : ref * (goal === 'seche' ? 2.2 : 1.8)), fat = Math.round(Math.max(ref * .7, kcal * .26 / 9));
-    return { kcal, p: prot, c: Math.max(50, Math.round((kcal - prot * 4 - fat * 9) / 4)), f: fat, tdee: round(tdee, 10), bmr: Math.round(bmr), goal, measured, full: full.length, note };
+    return { kcal, p: prot, c: Math.max(50, Math.round((kcal - prot * 4 - fat * 9) / 4)), f: fat, tdee: round(tdee, 10), bmr: Math.round(bmr), goal, measured: !!real, full: full.filter(d => d >= addDays(today, -28)).length, note };
   }
 
   /* ---------- Programme ---------- */

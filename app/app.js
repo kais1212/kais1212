@@ -104,7 +104,7 @@ function ctx() {
   if (!me) return { T, dd, st, intake, L };
   // Sans choix de sa part, l'objectif se calcule sur les mesures du jour de départ : il ne bouge plus ensuite
   const aim = st.w ? me.aim || once('aim', () => { const w = Object.keys(dd).filter(d => dd[d].w).sort()[0], d = w > me.start ? w : me.start; return { kg: C.firstAim(me, C.stats(dd, d)), d }; }) : null;
-  const p = { ...me, goal: aim ? C.phase(aim, st) : 'maintien' }, t = C.targets(p, st, intake, T), road = t && C.road(aim, st, t, T), goal = t?.goal || 'maintien', prog = C.program(p, goal, T, L), names = prog.sessions.map(s => s.name), pick = ui('pick'), low = ui('low');
+  const p = { ...me, ...(aim ? C.phase(aim, st) : { goal: 'maintien' }) }, t = C.targets(p, st, intake, T), road = t && C.road(aim, st, t, T), goal = t?.goal || 'maintien', prog = C.program(p, goal, T, L), names = prog.sessions.map(s => s.name), pick = ui('pick'), low = ui('low');
   const begun = n => { const q = ui('s-' + n); return q && Object.values(q.v || {}).some(v => v.ok || v.kg || v.reps) ? q : null; };
   const live = names.filter(n => begun(n)?.t > Date.now() - 36 * 36e5).sort((a, b) => begun(b).t - begun(a).t)[0]; // séance commencée, pas terminée
   const due = C.next(L, T), key = pick?.d === T && names.includes(pick.n) ? pick.n : live ?? due, extra = key === due && names.indexOf(key) >= p.freq; // extra : la semaine habituelle est finie, celle-ci est en plus
@@ -176,28 +176,28 @@ function profileForm(p, st) {
     <label>Poids (kg)<input id="p-w" inputmode="decimal" required value="${st.w ? fr(st.w) : ''}"></label><label>Masse grasse (%)<input id="p-bf" inputmode="decimal" placeholder="selon Zepp Life" value="${st.bf ? fr(st.bf) : ''}"></label>`}</div>
     <button class="go">${p ? 'Enregistrer' : 'Créer mon programme'}</button></form>`;
 }
-function tips(x) { // h : le titre, seul visible dans « Jour ». t : le conseil. go : où agir
+function tips(x) { // h : le titre. Seul le premier est visible dans « Jour » : d'abord ce qui demande un geste, à la fin ce qui dure. t : le conseil. go : où agir
   const o = [], add = (h, t, go) => o.push({ h, t, go }), { st, t, L, T } = x, r = st.rate != null && st.w ? st.rate / st.w * 100 : null, did = n => L.some(l => l.d === C.addDays(T, -n));
   if (st.tired.length) add('Signes de fatigue', `${st.tired.join(' et ').replace(/^./, c => c.toUpperCase())}. ${x.prog.deload ? 'Tu es en semaine de décharge : ta séance est déjà légère.' : x.light ? 'Ta séance est allégée d’une série par exercice ; tu peux l’annuler dans « Séance ».' : 'Tu gardes ta séance complète : baisse les charges si ça ne va pas.'}`);
-  else if (st.sleep && st.sleep < 6.5) add('Tu dors peu', `${fr(st.sleep)} h en moyenne. Vise 7 h : le muscle se construit surtout là.`);
-  if (st.pulseUp) add('Pouls au repos en hausse', `Il est monté de ${st.pulseUp.by} battements en deux mois environ, à ${st.pulseUp.now}. Dors plus et garde des charges faciles cette semaine. Si ça dure ou si tu te sens mal, vois un médecin.`);
   if (did(1) && did(2) && did(3)) add('Prends un jour de repos', 'Trois jours d’affilée à la salle.');
   if (L[0] && x.prog.away >= 14) add('Le cycle repart au début', `${x.prog.away} jours sans séance : semaine 1, plus léger.`);
-  const month = L.filter(l => l.d > C.addDays(T, -28)).length / 4, to = C.clamp(Math.round(month), 3, 5);
-  if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) add(`Règle l’app sur ${to} séances`, `Tu en fais ${fr(month)} par semaine en ce moment : tes calories et ton cycle suivront.`, ['reglages/profil', 'Changer']);
-  const wk = t && lately(x), since = t ? C.gap(x.road.d, T) : 0;
-  if (t?.goal === 'maintien' && since && x.road.lost >= 1) add('Objectif atteint', `${fr(x.road.lost)} kg perdus. L’app te fait maintenant garder ce poids. Pour descendre encore, change le poids visé.`, ['corps/objectif', 'Changer d’objectif']);
-  if (t && !t.measured) { // une fois la dépense mesurée, la cible se corrige toute seule
-    if (t.goal === 'seche' && since >= 21 && r != null && r < -1) add('Tu perds trop vite', `${fr(-r)} % de ton poids par semaine : tu risques du muscle. Ajoute 150 à 200 kcal par jour.`); // avant trois semaines, c'est surtout de l'eau
-    if (t.goal === 'seche' && since >= 14 && x.road.lost < (t.tdee - t.kcal) / 1100 * since / 7 * .3) add('Ton poids ne baisse presque pas', 'Note tous tes repas pendant deux semaines : l’app recalculera ta cible sur ta vraie dépense.');
+  const wk = t && lately(x), since = t ? C.gap(x.road.d, T) : 0, now = t ? C.gap(x.p.since, T) : 0; // jours depuis le départ, et depuis que l'app fait perdre, prendre ou garder du poids
+  if (t?.goal === 'maintien' && now < 14 && x.road.lost >= 1) add('Objectif atteint', `${fr(x.road.lost)} kg perdus. L’app te fait maintenant garder ce poids. Pour descendre encore, change le poids visé.`, ['corps/objectif', 'Changer d’objectif']);
+  if (t && !(t.measured && t.full > 9)) { // dépense mesurée et repas toujours notés : la cible se corrige toute seule
+    if (t.goal === 'seche' && now >= 34 && r != null && r < -1) add('Tu perds trop vite', `${fr(-r)} % de ton poids par semaine : tu risques du muscle. Ajoute 150 à 200 kcal par jour.`); // r porte sur 28 jours : plus tôt, il compterait l'eau perdue la première semaine
+    if (t.goal === 'seche' && since >= 14 && x.road.lost < (t.tdee - t.kcal) / 1100 * since / 7 * .3) add('Ton poids ne baisse presque pas', `${t.full > 9 ? 'Continue à noter tous tes repas et à te peser' : 'Note tous tes repas pendant trois semaines et pèse-toi souvent'} : l’app recalculera ta cible sur ta vraie dépense.`);
     if (t.goal === 'masse' && r != null && r > .5) add('Tu prends trop vite', 'La part de gras augmente. Enlève 150 kcal par jour.');
   }
   if (t?.goal === 'seche' && wk?.n > 3 && wk.p < t.p * .8) add('Pas assez de protéines', `${fr(wk.p, 0)} g par jour en moyenne pour ${t.p} g visés : c’est ce qui garde ton muscle pendant que tu maigris. Ajoute des œufs, un skyr ou une dose de whey.`);
-  if (st.comp && st.comp.lean < -1 && t?.goal === 'seche') add('Attention au muscle', `Masse maigre estimée à ${signed(st.comp.lean)} kg en ${st.comp.days} jours : garde les charges lourdes et les protéines hautes.`);
   if (t?.note) add('Pas de déficit', t.note);
-  if (st.wd && C.gap(st.wd, T) > (t?.goal === 'seche' ? 6 : 10)) add('Pèse-toi', `Ta dernière pesée date du ${dot(nice(st.wd))} Tes calories en dépendent.`, ['corps/pesee', 'Ajouter une pesée']);
+  if (st.wd && C.gap(st.wd, T) > (t?.goal === 'seche' ? 6 : 10)) add('Ajoute ta pesée', `La dernière ici date du ${dot(nice(st.wd))} Zepp Life ne l’envoie pas tout seul : tape ton poids après chaque pesée, tes calories en dépendent.`, ['corps/pesee', 'Ajouter une pesée']);
   if (st.steps == null) add('Importe Santé', 'Tes calories tiendront compte de tes pas réels.', ['reglages/import', 'Importer']);
   else if (C.gap(st.sd, T) > 28) add('Réimporte Santé', `Tes derniers pas connus datent du ${dot(nice(st.sd))} Tes calories en dépendent.`, ['reglages/import', 'Importer']);
+  const month = L.filter(l => l.d > C.addDays(T, -28)).length / 4, to = C.clamp(Math.round(month), 3, 5);
+  if (L.some(l => l.d <= C.addDays(T, -28)) && month >= 2 && to !== x.p.freq && Math.abs(month - x.p.freq) >= .75) add(`Règle l’app sur ${to} séances`, `Tu en fais ${fr(month)} par semaine en ce moment : tes calories et ton cycle suivront.`, ['reglages/profil', 'Changer']);
+  if (st.pulseUp) add('Pouls au repos en hausse', `Il est monté de ${st.pulseUp.by} battements en deux mois environ, à ${st.pulseUp.now}. Dors plus et garde des charges faciles cette semaine. Si ça dure ou si tu te sens mal, vois un médecin.`);
+  if (st.comp && st.comp.lean < -1 && t?.goal === 'seche' && C.gap(x.p.since, st.comp.from) >= 7) add('Attention au muscle', `Masse maigre estimée à ${signed(st.comp.lean)} kg en ${st.comp.days} jours : garde les charges lourdes et les protéines hautes.`); // la balance prend l'eau perdue la première semaine pour du muscle
+  if (!st.tired.length && st.sleep && st.sleep < 6.5) add('Tu dors peu', `${fr(st.sleep)} h en moyenne. Vise 7 h : le muscle se construit surtout là.`);
   return o;
 }
 
@@ -205,7 +205,7 @@ const lately = x => { const l = Object.keys(x.intake).filter(d => d >= C.addDays
 const aimFor = (x, kg) => { const way = v => Math.abs(x.st.w - v) <= .5 ? 0 : Math.sign(x.st.w - v); return { kg, d: way(kg) === way(x.road.kg) ? x.road.d : x.T }; }; // changer de sens fait repartir le chemin d'aujourd'hui
 function aimed(x, kg) { // ce que donne ce poids visé
   const min = C.lowest(x.p); if (!(kg >= min && kg <= 200)) return `<p class="line">${kg < min ? `${min} kg au minimum pour ta taille` : 'Vérifie ce poids'}</p>`;
-  const aim = aimFor(x, kg), goal = C.phase(aim, x.st), t = C.targets({ ...x.p, goal }, x.st, x.intake, x.T), r = C.road(aim, x.st, t, x.T), li = (n, v) => v ? `<li><span>${n}</span><b>${v}</b></li>` : '';
+  const aim = aimFor(x, kg), t = C.targets({ ...x.p, ...C.phase(aim, x.st) }, x.st, x.intake, x.T), r = C.road(aim, x.st, t, x.T), li = (n, v) => v ? `<li><span>${n}</span><b>${v}</b></li>` : '';
   return `<ul class="list">${t.goal === 'maintien' ? li('Ton poids', 'à garder') : li('Arrivée prévue', r.eta ? cap(month(r.eta)) : r.days > 400 && 'dans plus d’un an') + li('Rythme', `${signed(C.r1(-r.pace))} kg par semaine`) + li('Masse grasse à l’arrivée', x.st.bf && t.goal === 'seche' && `environ ${fr(100 - x.st.w * (100 - x.st.bf) / kg, 0)} %`) + li('Déjà perdu', t.goal === 'seche' && r.lost >= .3 && `${fr(r.lost)} kg`)}${li('Tes calories', `${fr(t.kcal, 0)} par jour`)}</ul>`;
 }
 
@@ -303,7 +303,7 @@ const V = {
     return `${head('Ma cible', 'repas', 'Repas')}<section><p class="big">${fr(t.kcal, 0)}<small>kcal par jour</small></p>
       <div class="rows"><ul class="list"><li><span>Protéines</span><b>${t.p} g</b></li><li><span>Glucides</span><b>${t.c} g</b></li><li><span>Lipides</span><b>${t.f} g</b></li><li><span>Ta dépense, ${t.measured ? 'mesurée' : 'estimée'}</span><b>${fr(t.tdee, 0)} kcal</b></li>${wk ? `<li><span>Ta moyenne<small>${plural(wk.n, 'jour')} notés en entier sur 7</small></span><b>${fr(wk.kcal, 0)} kcal</b></li>` : ''}</ul></div>
       <div class="rows">${link('corps/objectif', GOAL[t.goal], fr(x.road.kg) + ' kg')}</div>
-      <p class="mute">${t.measured ? 'Mesurée d’après tes repas et ton poids.' : `L’app mesurera ta vraie dépense avec 12 jours de repas notés en entier (${t.full} pour l’instant) et 6 pesées sur deux semaines.`}</p></section>`;
+      <p class="mute">${t.measured ? 'Mesurée d’après tes repas et ton poids, et recalculée chaque lundi.' : `L’app mesurera ta vraie dépense après environ trois semaines de repas notés en entier (${plural(t.full, 'jour')} pour l’instant) et au moins deux pesées par semaine.`}</p></section>`;
   },
 
   corps(x) {
@@ -593,9 +593,9 @@ const ACT = {
   },
   async coach() {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
-    const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, repartition: 'Push, Pull, Legs, puis Haut le quatrième jour de la semaine, Bas s’il y en a un cinquième', materiel: x.p.equip }, mesures: { ...x.st, kg: undefined }, objectif: x.road && { poids_vise: x.road.kg, depuis: x.road.d, poids_au_depart: x.road.from, reste_kg: x.road.left, arrivee_prevue: x.road.eta }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, tapis: l.run, exercices: l.ex })) };
+    const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, repartition: 'Push, Pull, Legs, puis Haut le quatrième jour de la semaine, Bas s’il y en a un cinquième', materiel: x.p.equip }, mesures: { ...x.st, kg: undefined, log: undefined }, objectif: x.road && { poids_vise: x.road.kg, depuis: x.road.d, poids_au_depart: x.road.from, reste_kg: x.road.left, arrivee_prevue: x.road.eta }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, tapis: l.run, exercices: l.ex })) };
     busy = true; coach = ''; render();
-    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. "objectif" est le poids visé : dis où elle en est et ce qui l'en rapproche le plus. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, sd = date des derniers pas connus, pulseUp = hausse du pouls au repos en deux mois (by, en battements). Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues, "tapis" = marche en fin de séance (min = minutes, inc = 1 si incliné).\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
+    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. "objectif" est le poids visé : dis où elle en est et ce qui l'en rapproche le plus. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, wd = date de la dernière pesée, sd = date des derniers pas connus, pulseUp = hausse du pouls au repos en deux mois (by, en battements). La semaine qui suit "depuis", le poids perdu est surtout de l'eau, que la balance compte en masse maigre. Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues, "tapis" = marche en fin de séance (min = minutes, inc = 1 si incliné).\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
     busy = false; soft();
   }
