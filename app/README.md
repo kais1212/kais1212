@@ -8,10 +8,10 @@ Une seule chose par écran, le détail à un toucher de là. Quatre onglets, et 
 
 | Onglet | Ce qu'il montre | À un toucher |
 | --- | --- | --- |
-| Jour | la séance à faire, ce qu'il reste à manger, la photo du repas | conseils et bilan, réglages (en haut à droite) |
+| Jour | le poids et le chemin jusqu'au poids visé, ce qu'il reste à manger, la photo du repas, la séance à faire | pesée, poids visé, conseils et bilan, réglages (en haut à droite) |
 | Séance | la liste des exercices, puis un exercice et une série à la fois | programme, séances passées |
 | Repas | calories et macros du jour, les quatre repas avec une idée pour chacun | noter sans photo, menu de demain et courses, cible |
-| Corps | un chiffre et sa courbe : poids, gras, muscle, ou une autre mesure | ajouter une pesée, force |
+| Corps | un chiffre et sa courbe : poids, gras, muscle, ou une autre mesure | ajouter une pesée, poids visé, force |
 
 Chaque page a son adresse (`#repas/menu`) : le retour du téléphone marche, et ramène au même endroit.
 
@@ -20,8 +20,9 @@ Chaque page a son adresse (`#repas/menu`) : le retour du téléphone marche, et 
 - **Import** : export Santé (`.zip` ou `.xml`), archive Zepp Life protégée par mot de passe ou son fichier `BODY…csv`, texte d'un Raccourci iOS, saisie manuelle. Tout est lu sur l'appareil, 24 derniers mois. Si le fichier contient les pesées de plusieurs personnes, l'app demande laquelle est la bonne.
 - **Repas en une image** : photo de l'assiette, ou capture d'une commande, d'un ticket, d'une étiquette. Claude reconnaît les aliments et estime les quantités, l'app note tout de suite au bon repas (heure de la photo, la journée finissant à 4 h du matin), et on corrige avec des mots ou en grammes. Un repas écrit va au moment dit : « à midi », « hier soir ». Un aliment connu prend les valeurs de la table, Claude n'en estime que le poids. Un repas déjà noté est mis à jour, pas compté deux fois.
 - **Programme** : Push, Pull, Legs, puis Haut le quatrième jour de la semaine, et Bas s'il y en a un cinquième. Une semaine finie, on repart à Push ; une semaine coupée, on reprend où elle s'est arrêtée ; et on peut toujours changer de séance. Volume réglé sur l'ancienneté, cycle de 5 semaines dont une décharge. Il avance avec les séances faites, pas avec le calendrier. Charges proposées par double progression, réserve comprise. Si le poids suivant est trop loin (de 10 à 12 kg avec des haltères, 20 % d'un coup), l'app demande d'abord quelques répétitions de plus. Seules les séries validées comptent. Chaque séance finit par dix minutes de tapis, notées d'un toucher, à plat ou incliné.
+- **Poids visé** : proposé d'après la masse grasse du jour de départ (20 %, ou 15 % si elle en est déjà proche, en gardant tout le muscle), et modifiable. Avant d'enregistrer, l'app montre la date d'arrivée, le rythme, la masse grasse à l'arrivée et les calories. La date suit le rythme prévu par les calories pendant quatre semaines, puis le rythme réel, sans compter sur les premiers kilos d'eau. Une fois arrivé, l'app fait garder ce poids, avec 1,5 kg de marge. La montagne de « Jour » est dessinée avec les vraies pesées : l'ascension passée, le point du jour, le drapeau au poids visé.
 - **Régime** : calories et macros selon la composition corporelle, menus (un aliment retiré n'y revient plus), liste de courses. Après 12 jours de repas notés en entier et deux semaines de pesées, la dépense mesurée corrige l'estimation. Sans nouvel import, les pas et le cardio gardent leur dernière valeur connue. Les protéines suivent la masse maigre quand la masse grasse est connue.
-- **Garde-fous** : une pesée à plus de 4 % de ses voisines reste dans la liste mais ne compte pas (autre personne, autre balance), et une hausse lente du pouls au repos est signalée.
+- **Garde-fous** : déficit de 20 % au plus et de 0,75 % du poids par semaine, jamais sous la dépense au repos ni sous 1 600 kcal (1 300 pour une femme), pas de poids visé sous un IMC de 20, pas de déficit avant 18 ans. Une perte trop rapide, un poids qui stagne ou trop peu de protéines sont signalés. Une pesée à plus de 4 % de ses voisines reste dans la liste mais ne compte pas (autre personne, autre balance), et une hausse lente du pouls au repos est signalée.
 
 ## Lancer
 
