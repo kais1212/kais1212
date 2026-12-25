@@ -142,6 +142,7 @@ Biscuits secs|440|7|72|13|X|
 Gâteau au chocolat|400|6|45|22|X|
 Glace|200|3.5|23|10.5|X|
 Chips|540|6|50|34|X|
+Pop-corn|500|9|50|28|X||80:bol:bols|bol popcorn maïs soufflé
 Miel|320|0.3|80|0|X|
 Confiture|245|0.4|60|0.1|X|
 Sucre|400|0|100|0|X||5:cuillère à café:cuillères à café|brun roux blanc cassonade canne cuillère morceau

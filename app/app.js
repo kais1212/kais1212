@@ -12,7 +12,7 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const clone = o => JSON.parse(JSON.stringify(o));
 const GOAL = { seche: 'Perte de poids', maintien: 'Maintien', masse: 'Prise de masse' }, AIM = { seche: 'Cible pour perdre du poids', maintien: 'Cible pour garder ton poids', masse: 'Cible pour prendre du poids' };
 const month = d => { const n = +d.slice(8), t = new Date(d + 'T12:00'); return (n < 11 ? 'début ' : n < 21 ? 'mi-' : 'fin ') + t.toLocaleDateString('fr-FR', { month: 'long', ...(C.gap(today(), d) > 300 ? { year: 'numeric' } : {}) }); }; // une date lointaine n'est jamais au jour près
-const MEAL = C.MEALS.map(m => m[0]), SIP = 50; // jusqu'à 50 kcal, un café ou de la créatine : pas encore un repas. L'alcool non plus, quelles que soient ses calories
+const MEAL = C.MEALS.map(m => m[0]), SIP = 50; // jusqu'à 50 kcal, un café ou de la créatine : pas encore un repas. L'alcool et le pop-corn du soir non plus, quelles que soient leurs calories
 
 /* ---------- Stockage : documents { items: { id: { …, t } } }. Le plus récent gagne, élément par élément ---------- */
 // Un document par mois pour les mesures (body-), les repas (food-) et les séances (lift-), plus profile et ui (séance en cours, choix d'écran).
@@ -72,6 +72,7 @@ const mk = (p, d) => p + d.slice(0, 7);
 const mealsOf = d => Object.entries(store[mk('food-', d)] || {}).filter(([, m]) => m.d === d && !m.del).map(([id, m]) => ({ id, ...m })).sort((a, b) => a.at - b.at);
 const slotOf = m => { if (m.m != null) return m.m; const h = new Date(m.at); return C.mealAt(h.getHours() + h.getMinutes() / 60); };
 const rowOf = q => q.cup ? 4 + q.cup : C.booze(q.n) ? 4 : slotOf(q), eats = (d, i) => mealsOf(d).filter(q => rowOf(q) === i); // les lignes de « Repas » : les quatre repas, puis l'alcool (4), le café (5) et le shaker (6). cup : touché sur la ligne du café (1) ou du shaker (2), il y reste
+const apart = q => rowOf(q) > 3 || q.n === 'Pop-corn' && slotOf(q) === 3; // compte dans la journée, sans prendre la place d'un repas : après un bol de pop-corn, le dîner reste à noter
 const latest = () => once('latest', () => [...new Map(Object.values(meals()).filter(q => !q.cup).sort((a, b) => a.at - b.at).map(q => [q.n, q])).values()].reverse().sort((a, b) => b.at - a.at)); // dernière fois que chaque aliment a été noté
 const nowSlot = () => foodMeal ?? slotOf({ at: Date.now() }); // le repas ouvert dans la liste, sinon celui de l'heure
 const placed = (t, d, m) => { const w = C.whenIn(t); return { d: w.back ? C.addDays(C.iso(new Date()), -w.back) : d, m: w.m ?? m }; }; // « à midi », « hier soir » : le repas va au moment dit. « Hier » suit le calendrier, même écrit à 1 h du matin
@@ -99,7 +100,7 @@ const goTo = (to, then) => { if (location.hash === '#' + to) { render(true); the
 
 function ctx() {
   const me = profile(), T = today(), dd = days(), L = lifts(), st = once('st' + T, () => C.stats(dd, T)), intake = once('intake', () => {
-    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: [0, 0, 0, 0] }); q.kcal += m.kcal; q.p += m.p || 0; if (rowOf(m) < 4) q.s[slotOf(m)] += m.kcal; }
+    const o = {}; for (const m of Object.values(meals())) { const q = (o[m.d] ??= { kcal: 0, p: 0, s: [0, 0, 0, 0] }); q.kcal += m.kcal; q.p += m.p || 0; if (!apart(m)) q.s[slotOf(m)] += m.kcal; }
     for (const d in o) o[d] = { kcal: o[d].kcal, p: Math.round(o[d].p), n: o[d].s.filter(k => k > SIP).length }; return o;
   });
   if (!me) return { T, dd, st, intake, L };
@@ -396,17 +397,18 @@ const foodLine = (q, pre = '') => `<li><span>${esc(q.n)}<small>${fr(q.kcal, 0)} 
 const scaled = (q, g) => { const k = g / q.g; return { ...q, g: Math.round(g), kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; };
 const turns = () => ui('shift')?.a || [], likes = p => ({ no: p.no, whey: latest().some(q => /whey|poudre/i.test(q.n)) });
 function ideas(x) { // une idée par repas qui reste à prendre aujourd'hui. Rien de noté : la journée entière
-  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(eats(x.T, i)).kcal > SIP)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
+  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(eats(x.T, i).filter(q => !apart(q))).kcal > SIP)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
   return !list.length ? C.menu(x.t, likes(x.p), n, turns()) : open.length && x.t.kcal - x.eaten.kcal > 150 ? C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) : [];
 }
-// Ce qui se compte un par un : un toucher par œuf, par verre, par capsule, par cuillère de sucre, par dose de protéine ou de créatine. at : ses lignes (rowOf). n et g : l'aliment de la table et ses grammes, quand ils ne vont pas de soi
-const EGG = [0, 1, 3], SIPS = { 'Œuf entier': { at: EGG, n: 'Œufs' }, 'Blanc seul': { at: EGG, n: 'Blanc d’œuf' }, 'Bière 24 cl': { at: [4] }, 'Bière 33 cl': { at: [4] }, Vin: { at: [4], cl: '12,5 cl, ' }, Pastis: { at: [4], cl: '2 cl, ' }, Capsule: { at: [5], n: 'Café ou thé sans sucre', g: 40 }, 'Cuillère de sucre': { at: [5], n: 'Sucre' }, Protéine: { at: [6], n: 'Whey, protéine en poudre', cl: '30 g, ' }, Créatine: { at: [6], cl: '5 g, ' } };
+// Ce qui se compte un par un : un toucher par œuf, par verre, par capsule, par cuillère de sucre, par dose de protéine ou de créatine. at : ses lignes (rowOf). n et g : l'aliment de la table et ses grammes, quand ils ne vont pas de soi. each : seulement des bols entiers, celui d'une photo garde ses grammes
+const EGG = [0, 1, 3], SIPS = { 'Œuf entier': { at: EGG, n: 'Œufs' }, 'Blanc seul': { at: EGG, n: 'Blanc d’œuf' }, 'Bol de pop-corn': { at: [3], n: 'Pop-corn', cl: '80 g, ', each: 1 }, 'Bière 24 cl': { at: [4] }, 'Bière 33 cl': { at: [4] }, Vin: { at: [4], cl: '12,5 cl, ' }, Pastis: { at: [4], cl: '2 cl, ' }, Capsule: { at: [5], n: 'Café ou thé sans sucre', g: 40 }, 'Cuillère de sucre': { at: [5], n: 'Sucre' }, Protéine: { at: [6], n: 'Whey, protéine en poudre', cl: '30 g, ' }, Créatine: { at: [6], cl: '5 g, ' } };
 const sip = k => { const { at, n = k, g } = SIPS[k], f = C.known(n); return { ...C.portion(f, g || f.u.g), ...(at[0] > 4 && { cup: at[0] - 4 }) }; };
+const isSip = (q, k) => { const { n, g } = sip(k); return q.n === n && q.g > 0 && !(SIPS[k].each && q.g % g); };
 function sips(l, i) { // la liste d'une ligne : ce qui se compte, puis le reste avec ses grammes
-  const all = Object.keys(SIPS).filter(k => SIPS[k].at.includes(i)).map(k => ({ k, ...sip(k) })), rows = all.map(({ k, n, g, kcal }) => {
-    const x = l.reduce((a, q) => a + (q.n === n ? q.g : 0), 0) / g; // des œufs pesés par une photo : au demi près
+  const all = Object.keys(SIPS).filter(k => SIPS[k].at.includes(i)), rows = all.map(k => {
+    const { g, kcal } = sip(k), x = l.reduce((a, q) => a + (isSip(q, k) ? q.g : 0), 0) / g; // des œufs pesés par une photo : au demi près
     return `<li><span>${k}<small>${SIPS[k].cl || ''}${kcal} kcal</small></span>${x ? `<button class="sip" data-unsip="${k}" data-in="${i}" aria-label="Un de moins : ${k}">${svg(I.less)}</button><b>${fr(i < 4 ? Math.max(.5, C.round(x, .5)) : x)}</b>` : ''}<button class="sip" data-sip="${k}" data-in="${i}" aria-label="Un de plus : ${k}">${svg(I.plus)}</button></li>`;
-  }).concat(l.filter(q => !(q.g && all.some(o => o.n === q.n))).map(q => foodLine(q)));
+  }).concat(l.filter(q => !all.some(k => isSip(q, k))).map(q => foodLine(q)));
   return rows.length ? `<ul class="list">${rows.join('')}</ul>` : '';
 }
 const dish = (q, now, more) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul>${now ? `<button${more ? '' : ' class="go"'} data-ate="${q.i}">J’ai ${more ? 'aussi ' : ''}mangé ça</button>` : `<div class="row"><button data-shift="${q.i}">Autre idée</button></div>`}`;
@@ -507,7 +509,7 @@ async function ask(s, again) { // une demande à la fois par repas, et pour des 
 }
 const told = s => [...(s.told || []), ...(s.seen || []).map(([n, g], i) => { const now = meals()[s.ids[i]]?.g || 0; return now !== g && `${n} : ${now} g`; }), s.fix].filter(Boolean); // tout ce qu'il a précisé : ses mots, et les poids changés ou retirés au doigt
 function book(s, r, had) { // note les aliments. Après une correction, ou si ce repas était déjà noté (had), ils remplacent ceux d'avant
-  const own = kept(s), n = s.more, all = told(s), was = { ids: s.ids, note: s.note, told: s.told, seen: s.seen }, wine = r.items.some(q => C.booze(q.n)), old = r.same ? own.concat(still(had).filter(q => wine || !C.booze(q.n))) : own, same = old.length > own.length; if (same) s.m = [s.m, ...old.map(slotOf)].find(m => m % 2) ?? s.m; // entre deux repas : le déjeuner ou le dîner
+  const own = kept(s), n = s.more, all = told(s), was = { ids: s.ids, note: s.note, told: s.told, seen: s.seen }, wine = r.items.some(q => C.booze(q.n)), old = r.same ? own.concat(still(had).filter(q => C.booze(q.n) ? wine : !apart(q) || r.items.some(k => k.n === q.n))) : own, same = old.length > own.length; if (same) s.m = [s.m, ...old.map(slotOf)].find(m => m % 2) ?? s.m; // entre deux repas : le déjeuner ou le dîner
   const ids = r.items.map(q => { const id = uid(); relog({ id, ...q, d: s.d, m: s.m, at: Date.now(), ...(s.at && { pic: s.at }) }); return id; }); old.forEach(q => unlog(q.id));
   Object.assign(s, { ids, same, note: r.note, told: all, seen: r.items.map(q => [q.n, q.g]), fix: '', more: 0, done: Date.now() }); if (same) shots = shots.filter(q => q === s || !q.ids || kept(q).length); opened.delete('fix-' + s.id); // une carte vidée s'en va
   if (old.length || !board(s)) toast(`${same ? 'Repas déjà noté, mis à jour' : `Noté ${AT[s.m]}${s.d === today() ? '' : ', ' + nice(s.d)}`} : ${fr(C.total(r.items).kcal, 0)} kcal`, () => { ids.forEach(unlog); old.forEach(relog); if (own.length) { Object.assign(s, was); if (n) crop(s, n); } else shots = shots.filter(q => q !== s); keepShots(); });
@@ -713,7 +715,7 @@ document.addEventListener('click', e => {
   if (D.new) { food = fresh($('f-n').value); render(true); $('f-kcal').focus(); }
   if (D.again) { const q = latest().find(q => q.n === D.again), m = nowSlot(); addFood([q], fday(), m); after = showMeal(m); render(); }
   if (D.sip) { relog({ id: uid(), ...sip(D.sip), d: fday(), m: D.in < 4 ? +D.in : nowSlot(), at: Date.now() }); render(); }
-  if (D.unsip) { const { n, g } = sip(D.unsip), q = eats(fday(), +D.in).filter(q => q.n === n && q.g).at(-1); if (q?.g > g * 1.5) relog(scaled(q, q.g - g)); else if (q) unlog(q.id); render(); } // deux bières notées d'un coup : une de moins
+  if (D.unsip) { const { g } = sip(D.unsip), q = eats(fday(), +D.in).filter(q => isSip(q, D.unsip)).at(-1); if (q?.g > g * 1.5) relog(scaled(q, q.g - g)); else if (q) unlog(q.id); render(); } // deux bières notées d'un coup : une de moins
   if (D.copy) { opened.delete('m-' + D.copy); addFood(eats(C.addDays(fday(), -1), +D.copy), fday(), +D.copy); render(); }
   if (D.else) goTo('repas/noter', () => { foodMeal = +D.else; render(true); $('ai-t')?.focus(); });
   if (D.say) tell($('f-n').value);

@@ -227,7 +227,7 @@ test('recherche d’aliments', () => {
   A.equal(new Set(C.FOODS.map(f => C.norm(f.n))).size, C.FOODS.length); // pas de doublon
   for (const f of C.FOODS) near(f.p * 4 + f.c * 4 + f.f * 9, f.kcal, Math.max(25, f.kcal * .2) + (C.booze(f.n) ? 300 : 0), `${f.n} : ${f.kcal} kcal pour ${f.p}/${f.c}/${f.f}`);
 });
-test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); A.equal(C.units('Blanc d’œuf', 66), '2 blancs'); });
+test('unités', () => { A.equal(C.units('Œufs', 150), '3 œufs'); A.equal(C.units('Œufs', 50), '1 œuf'); A.equal(C.units('Riz cuit', 150), ''); A.equal(C.units('Skyr nature', 225), '1,5 pot'); A.equal(C.units('Blanc d’œuf', 66), '2 blancs'); A.equal(C.units('Pop-corn', 160), '2 bols'); for (const q of ['popcorn', 'pop corn', 'un bol de pop-corn']) A.equal(C.search(q)[0]?.n, 'Pop-corn', q); });
 test('menus : proches de la cible, aliments retirés respectés, ni porc ni alcool', () => {
   for (const kcal of [1700, 2200, 2800, 3500]) for (const pr of [{}, { whey: true }, { no: ['Skyr nature', 'Œufs', 'Riz cuit', 'Thon au naturel'] }, { no: C.FOODS.filter(f => f.tag.includes('l')).map(f => f.n) }]) for (let day = 0; day < 24; day++) {
     const p = 165, f = Math.round(kcal * .27 / 9), t = { kcal, p, f, c: Math.round((kcal - p * 4 - f * 9) / 4) }, m = C.menu(t, pr, day), k = C.total(m.map(x => x.total)), all = m.flatMap(x => x.items.map(i => i.n)), id = `${kcal} ${JSON.stringify(pr).slice(0, 40)} jour ${day}`;
@@ -261,7 +261,7 @@ test('calories données : celles qu’il écrit passent avant celles de la liste
 });
 test('photo : la demande dit ce qu’il faut, et rien d’inutile', () => {
   const a = C.plateAsk({ photo: true, meal: 'Déjeuner', plate: 28, usual: [{ n: 'Poêlée maison', g: 250 }] });
-  A.match(a, /l'image d'un repas \(déjeuner\)/); A.match(a, /commande en ligne, ticket/); A.match(a, /assiettes plates font 28 cm/); A.match(a, /Poêlée maison 250 g/); A.match(a, /l'image ne dit pas ce qu'elle a mangé/); for (const f of C.FOODS) A.ok(a.includes(f.n), f.n); A.ok(a.length < 7000, a.length); A.ok(!/zoom|agrandiss/.test(a)); A.match(a, /Produit emballé.*un seul des sachets/);
+  A.match(a, /l'image d'un repas \(déjeuner\)/); A.match(a, /commande en ligne, ticket/); A.match(a, /assiettes plates font 28 cm/); A.match(a, /Poêlée maison 250 g/); A.match(a, /l'image ne dit pas ce qu'elle a mangé/); for (const f of C.FOODS) A.ok(a.includes(f.n), f.n); A.ok(a.length < 7040, a.length); A.ok(!/zoom|agrandiss/.test(a)); A.match(a, /Produit emballé.*un seul des sachets/);
   A.match(C.plateAsk({ photo: true }), /assiette plate fait environ 26 cm[\s\S]*entière fait 530 cm²/); A.match(a, /entière fait 620 cm²/); // les repères suivent la taille de ses assiettes
   for (const t of [a, C.plateAsk({ photo: true, fix: 'x' })]) A.ok(!/raisonne|réfléchis|écris-le|explique/i.test(t), 'demander un raisonnement écrit a fait couper des réponses');
   for (const t of [a, C.plateAsk({ photo: true }), C.plateAsk({ desc: 'riz' })]) { const [q] = C.plateRead(JSON.parse(t.match(/^\{"items".*$/m)[0])).items, x = JSON.parse(t.match(/^\{"items".*$/m)[0]).items[0]; A.deepEqual(q, C.portion(C.known('Riz cuit'), q.g)); A.equal(x.cm2 ? x.cm2 * x.d : null, /cm2/.test(t) ? q.g : null); } // l'exemple donné à Claude est juste, et l'app sait le lire
