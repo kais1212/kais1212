@@ -25,6 +25,9 @@ const Core = (() => {
       return near.length > 2 && Math.abs(p.v - m) > m * .04;
     }).map(p => p.d));
   }
+  function muscle(w, bf, mm) { // en kg. Muscle = poids − gras − os : certains outils l'écrivent en % du poids, et un chiffre qui ne tombe pas juste mesure autre chose
+    const lean = w * (1 - (bf || 20) / 100), fits = v => v > lean * .8 && v < lean * 1.03; return fits(mm) ? mm : fits(mm * w / 100) ? mm * w / 100 : null;
+  }
   function slope(pts) { // unité par jour
     const x = pts.map(p => dayNum(p.d)), mx = mean(x), my = mean(pts.map(p => p.v)), den = x.reduce((s, a) => s + (a - mx) ** 2, 0);
     return den ? pts.reduce((s, p, i) => s + (x[i] - mx) * (p.v - my), 0) / den : 0;
@@ -365,6 +368,7 @@ const Core = (() => {
       photo && '- Plat ou commande pour plusieurs personnes : compte une seule part et dis-le dans la note.',
       photo && '- Produit emballé : la photo dit ce que c\'est, pas combien elle en a mangé. Compte le sachet individuel, la barre, le pot ou la canette qu\'on voit à part ; sinon un seul des sachets que le paquet annonce (« 6 étuis de 3 » : un étui de 3) ; sinon la portion écrite. Jamais tout un paquet prévu pour plusieurs fois. Dans la note : combien de pièces tu as comptées, et les calories d\'une seule.',
       zoom && '- Valeurs, grammage ou nombre de pièces écrits trop petit, de biais ou à l\'envers : ne devine pas, demande à les voir en grand. Réponds alors seulement {"zoom":[{"image":1,"x":0.1,"y":0.6,"w":0.3,"h":0.1,"turn":180}]}, avec une zone serrée par texte utile, trois au plus : les valeurs, le poids avec le nombre de sachets ou de pièces. x, y, w, h : fractions de l\'image depuis son coin en haut à gauche. turn : degrés à tourner vers la droite pour remettre le texte droit (0, 90, 180 ou 270).',
+      photo && '- Écran d\'une balance ou de son app (poids, masse grasse) : ce n\'est pas un repas. N\'en compte rien et ajoute "pesee":true à ta réponse.',
       photo && '- Calories ou macros écrites (étiquette, fiche du plat) : elles font foi. Une seule ligne, au nom du produit, avec ces valeurs ramenées à ce qui a été mangé.',
       `- Noms : si l'aliment est dans cette liste, recopie son nom exact ; sinon donne un nom français court (« avec peau » ou pané : seulement si ça se voit). Liste : ${FOODS.map(f => f.n).join(' ; ')}.`,
       usual.length && `- Ce qu'elle note d'habitude, avec ses quantités : ${whole(usual)}. Sers-t'en seulement pour trancher un doute.`,
@@ -376,8 +380,9 @@ const Core = (() => {
       `Si ${photo ? 'l\'image ne dit pas ce qu\'elle a mangé (rien à manger, illisible, carte sans plat choisi)' : 'ce n\'est pas un repas'} : {"items":[],"note":"${photo ? 'ce que tu vois et ce qui te manque' : 'ce qui manque'}, en une phrase"}.`
     ].filter(Boolean).join('\n');
   }
+  const clean = (s, n) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, n);
   function plateRead(r) { // réponse de Claude : rien n'est cru sur parole
-    const clean = (s, n) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, n), items = [];
+    const items = [];
     for (const q of (Array.isArray(r) ? r : Array.isArray(r?.items) ? r.items : []).slice(0, 20)) {
       const n = clean(q?.n, 60), g = Math.round(num(q?.g) ?? 0), v = k => Math.max(0, num(q?.[k]) ?? 0); if (!n || !(g > 0 && g <= 3000)) continue;
       if (known(n)) { items.push(portion(known(n), g)); continue; }
@@ -389,13 +394,34 @@ const Core = (() => {
       const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(k => clamp(num(q?.[k]) ?? -1, -1, 1)), a = w * .15 + .02, b = h * .25 + .02, x0 = Math.max(0, x - a), y0 = Math.max(0, y - b);
       return x >= 0 && y >= 0 && w > 0 && h > 0 && x0 < 1 && y0 < 1 && { n: Math.max(0, Math.round(num(q.image) ?? 1) - 1), x: x0, y: y0, w: Math.min(1, x + w + a) - x0, h: Math.min(1, y + h + b) - y0, turn: ((Math.round((num(q.turn) ?? 0) / 90) % 4) + 4) % 4 };
     }).filter(Boolean);
-    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true', zoom }; // same : ce repas était déjà noté, la liste le remplace. zoom : zones à montrer en grand
+    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true', zoom, weigh: String(r?.pesee) === 'true' }; // same : ce repas était déjà noté, la liste le remplace. zoom : zones à montrer en grand. weigh : une pesée, à relire avec weighAsk
+  }
+  function weighAsk(day) { // capture de Zepp Life, ou photo de la balance. day : date de l'image
+    return [
+      `Voici l'écran d'une balance ou de son app (Zepp Life, par exemple), le ${new Date(day + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. Relève les pesées qu'on y lit, pour le suivi d'une seule personne.`,
+      '- Seulement ce qui est écrit en chiffres : rien d\'estimé sur une courbe, ni poids visé, ni moyenne, ni écart avec une autre pesée.',
+      '- d : date de la pesée. « Aujourd\'hui » et « hier » partent du jour de l\'image. Sans année : la date passée la plus proche. null si aucune date n\'est écrite.',
+      '- w : poids en kg. bf : masse grasse (graisse corporelle) en %. mm : muscle en kg. vf : graisse viscérale. null pour ce qui n\'est pas écrit.',
+      '- Plusieurs pesées le même jour : la plus matinale seulement.',
+      `Réponds uniquement par un objet JSON de cette forme : {"pesees":[{"d":"${day}","w":70.2,"bf":18.4,"mm":54.1,"vf":6}],"note":""}`,
+      'Si aucun poids n\'est écrit : {"pesees":[],"note":"ce que tu vois à la place, en une phrase courte, en tutoyant la personne"}.'
+    ].join('\n');
+  }
+  function weighRead(r, day, today) { // rien n'est cru sur parole. Rend { jour : { w, bf, mm, vf } }
+    const days = {}, at = (q, k, lo, hi) => { const v = num(q[k]); return v >= lo && v <= hi ? v : null; };
+    for (const q of (Array.isArray(r?.pesees) ? r.pesees : []).slice(0, 60)) {
+      const w = q && at(q, 'w', 30, 300); if (!w) continue; const bf = at(q, 'bf', 3, 65), mm = muscle(w, bf, num(q.mm)), vf = at(q, 'vf', 1, 60);
+      let d = /^20\d\d-\d\d-\d\d$/.test(q.d) && addDays(q.d, 0) === q.d ? q.d : day; if (gap(today, d) > 1) d = addDays(d.slice(0, 4) - 1 + d.slice(4), 0); // « 24 déc. », lu en janvier
+      if (d > today) d = today; if (gap(d, today) > 730 || days[d]) continue; // après minuit, la journée de l'app n'est pas finie
+      days[d] = Object.fromEntries(Object.entries({ w, bf, mm, vf }).filter(e => e[1]).map(([k, v]) => [k, r1(v)]));
+    }
+    return { days, note: clean(r?.note, 240) };
   }
   // Heure de prise de vue, écrite en clair au début du fichier (EXIF). Une photo de plus de trois jours, ou sans date, compte pour maintenant
-  function takenAt(head, now) {
+  function takenAt(head, now, days = 3) {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
-    return t && t > now - 3 * 864e5 && t < now ? t : now;
+    return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, tread, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

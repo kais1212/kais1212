@@ -260,6 +260,15 @@ test('photo : plusieurs images, étiquette à agrandir, produit hors de la table
   A.deepEqual(z({ x: 0, y: 0, w: 5, h: '0,1', turn: -90 }).map(q => [q.n, q.x, q.y, q.w, r(q.h), q.turn]), [[0, 0, 0, 1, .145, 3]]); A.equal(z(ask, ask, ask, ask, ask).length, 3); for (const bad of [null, 3, {}, { x: .1 }, { x: 2, y: -1, w: .1, h: .1 }, { x: .1, y: .1, w: 0, h: .2 }]) A.deepEqual(z(bad), []);
   for (const bad of ['x', { a: 1 }, 7]) A.deepEqual(C.plateRead({ zoom: bad }).zoom, []);
 });
+test('pesée sur une capture : seulement des valeurs possibles, au bon jour', () => {
+  const T = '2026-12-24', read = (l, day = T, today = T) => C.weighRead({ pesees: l }, day, today).days;
+  A.deepEqual(read([{ d: T, w: '84,3', bf: 21.4, mm: 62.9, vf: 9 }]), { [T]: { w: 84.3, bf: 21.4, mm: 62.9, vf: 9 } }); A.deepEqual(read([{ d: null, w: 84.3 }], '2026-12-20'), { '2026-12-20': { w: 84.3 } }); // sans date : celle de l'image
+  A.deepEqual(read([{ d: T, w: 84.3, bf: 21.4, mm: 74.6 }])[T].mm, 62.9); A.deepEqual(read([{ d: T, w: 84.3, bf: 21.4, mm: 38 }]), { [T]: { w: 84.3, bf: 21.4 } }); // muscle en % du poids, puis muscle squelettique, qui ne se compare pas
+  A.deepEqual(Object.keys(read([{ d: '2026-12-28', w: 84 }, { d: '2027-01-02', w: 84 }, { d: '2027-01-04', w: 84 }], '2027-01-03', '2027-01-03')), ['2026-12-28', '2027-01-02', '2027-01-03']); A.deepEqual(Object.keys(read([{ d: '2027-12-28', w: 84 }], '2027-01-03', '2027-01-03')), ['2026-12-28']); A.deepEqual(Object.keys(read([{ d: '2028-02-29', w: 84 }], '2028-01-05', '2028-01-05')), ['2027-03-01']); // « 28 déc. », lu en janvier. Demain : minuit est passé, pas la journée
+  A.deepEqual(read([{ d: T, w: 84 }, { d: T, w: 85 }, { d: '2026-02-31', w: 86 }, { d: '2023-01-01', w: 90 }, { w: 12 }, { w: 'lourd' }, null, 7]), { [T]: { w: 84 } }); for (const r of [null, [], {}, { pesees: 'x' }, { pesees: [{}] }]) A.deepEqual(C.weighRead(r, T, T), { days: {}, note: '' });
+  const q = C.weighAsk(T); A.match(q, /jeudi 24 décembre 2026/); A.ok(q.length < 1200); A.match(C.plateAsk({ photo: 1 }), /"pesee":true/); A.ok(!/pesee/.test(C.plateAsk({ desc: 'une pomme' }))); A.equal(C.plateRead({ items: [], pesee: true }).weigh, true);
+  const at = Date.parse('2026-12-24T12:00:00'), head = 'x2026:12:10 07:15:00x'; A.equal(C.takenAt(head, at), at); A.equal(C.dayOf(C.takenAt(head, at, 730)), '2026-12-10'); // une vieille capture garde sa date
+});
 test('photo : la réponse est contrôlée, les valeurs de la table priment', () => {
   const read = (...l) => C.plateRead({ items: l }).items, one = o => read(o)[0];
   A.deepEqual(one({ n: 'Riz cuit', g: 200, kcal: 9999, p: 500, c: 0, f: 0 }), C.portion(C.known('Riz cuit'), 200)); // nom connu : seuls les grammes comptent
@@ -269,8 +278,8 @@ test('photo : la réponse est contrôlée, les valeurs de la table priment', () 
   A.equal(one({ n: 'Soupe paysanne', g: 400, kcal: 90, p: 20, c: 60, f: 12 }).kcal, 428); // calories données pour 100 g : refaites avec les macros
   A.equal(one({ n: 'Soupe paysanne', g: 400, p: 20, c: 60, f: 12 }).kcal, 428); A.equal(one({ n: 'x'.repeat(200), g: 100, kcal: 50 }).n.length, 60);
   A.equal(read(...Array.from({ length: 50 }, (_, i) => ({ n: 'Plat ' + i, g: 100, kcal: 100 }))).length, 20);
-  A.deepEqual(C.plateRead([{ n: 'Banane', g: 120 }]).items, [C.portion(C.known('Banane'), 120)]); A.deepEqual(C.plateRead({ items: [], note: '  Un chat,\n pas de repas. ' }), { items: [], note: 'Un chat, pas de repas.', same: false, zoom: [] });
-  for (const bad of [null, undefined, 3, 'texte', {}, { items: 'x' }, { items: { a: 1 } }, { items: [{ n: { a: 1 }, g: 100, kcal: 50 }], note: { a: 1 } }, { note: ['x'] }]) A.deepEqual(C.plateRead(bad), { items: [], note: '', same: false, zoom: [] }); A.deepEqual([true, 'true', 1, false].map(deja => C.plateRead({ deja, items: [] }).same), [true, true, false, false]); A.equal(C.plateRead({ note: 'y'.repeat(900) }).note.length, 240);
+  A.deepEqual(C.plateRead([{ n: 'Banane', g: 120 }]).items, [C.portion(C.known('Banane'), 120)]); A.deepEqual(C.plateRead({ items: [], note: '  Un chat,\n pas de repas. ' }), { items: [], note: 'Un chat, pas de repas.', same: false, zoom: [], weigh: false });
+  for (const bad of [null, undefined, 3, 'texte', {}, { items: 'x' }, { items: { a: 1 } }, { items: [{ n: { a: 1 }, g: 100, kcal: 50 }], note: { a: 1 } }, { note: ['x'] }]) A.deepEqual(C.plateRead(bad), { items: [], note: '', same: false, zoom: [], weigh: false }); A.deepEqual([true, 'true', 1, false].map(deja => C.plateRead({ deja, items: [] }).same), [true, true, false, false]); A.equal(C.plateRead({ note: 'y'.repeat(900) }).note.length, 240);
 });
 test('tapis : dix minutes à chaque séance, incliné seulement quand les jambes sont fraîches', () => {
   for (const s of C.program(P, 'seche', T).sessions) {

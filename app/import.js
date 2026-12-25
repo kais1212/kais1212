@@ -219,10 +219,7 @@ const Imports = (() => {
       const o = { ms, d: C.iso(new Date(ms)), w, h: get('h') }, bf = get('bf'), mm = get('mm'), vf = get('vf');
       if (bf > 2 && bf < 70) o.bf = bf;
       if (vf) o.vf = vf;
-      if (mm) { // muscle = poids − gras − os. La colonne est en kg, mais certains outils l'écrivent en % du poids
-        const lean = w * (1 - (bf || 20) / 100), fits = v => v > lean * .8 && v < lean * 1.03;
-        const kg = fits(mm) ? mm : fits(mm * w / 100) ? mm * w / 100 : null; if (kg) o.mm = kg;
-      }
+      const kg = C.muscle(w, bf, mm); if (kg) o.mm = kg;
       if (o.d >= since) all.push(o);
     }
     return mine(all, ref, rows => {
