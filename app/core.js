@@ -92,6 +92,19 @@ const Core = (() => {
     return { ...aim, from, lost: r1(from - st.w), left: r1(st.now - aim.kg), pace, days: n ?? days(plan), eta: n && n <= 400 ? addDays(today, n) : null };
   }
 
+  // Les objectifs du mois : un demi pour cent du poids par semaine, environ 2 kg par mois, en kilos ronds. Calculé sur les pesées d'avant, un chiffre ne bouge plus de tout son mois.
+  // Une seule pesée à ce poids suffit. Le mois fini, un demi-kilo près compte aussi : c'est ce que l'eau fait bouger d'un jour à l'autre. Manqué, le suivant part du vrai poids : rien à rattraper.
+  // À moins de deux semaines de la fin d'un mois, le premier vise la fin du suivant
+  function months(aim, st, since, today) { // end : le dernier jour. start : le poids de départ. done : le jour où il a été atteint. low : la pesée la plus basse du mois
+    const last = d => { const [y, m] = d.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); }, at = d => st.kg.filter(q => q.d <= d).pop()?.v ?? st.kg[0]?.v ?? st.w, out = [];
+    let from = since, start = at(from), end = last(from); if (gap(from, end) < 14) end = last(addDays(end, 1));
+    for (;;) {
+      const kg = Math.max(aim.kg, Math.round(start * (1 - .005 * gap(from, end) / 7))), l = st.log.filter(q => (q.d > from || !out[0] && q.d === from) && q.d <= end), low = l.length ? Math.min(...l.map(q => q.v)) : null, past = end < today;
+      const done = (l.find(q => q.v <= kg) || past && l.find(q => q.v === low && low < kg + .5))?.d ?? null; out.push({ end, kg, start, done, low }); if (!past && (kg <= aim.kg || out.length > 99)) return out;
+      start = past && !done ? at(end) : Math.min(done ? Math.max(kg, low) : kg, at(end)); from = end; end = last(addDays(end, 1));
+    }
+  }
+
   /* ---------- Calories et macros ---------- */
   // Dépense réelle, comparée à l'estimation burn : ce qui est mangé, corrigé par l'évolution du poids sur les mêmes jours. full : jours notés en entier.
   // Une période : pas de trou de plus d'une semaine, et une seule phase. Sa première semaine ne compte pas, le poids y bouge surtout avec l'eau.
@@ -427,6 +440,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
