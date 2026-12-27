@@ -22,7 +22,7 @@ const store = {}, dirty = new Set(), LS = 'coach:';
 let remote = null, synced = false, flushing = false, tries = 0, warned = false, status = 'Enregistré sur cet appareil';
 const ls = {
   get(k) { try { return localStorage.getItem(LS + k); } catch { return null; } },
-  set(k, v) { const put = () => localStorage.setItem(LS + k, v); try { try { put(); } catch { ls.del('shots'); put(); } } catch { if (!remote && !warned) { warned = true; setTimeout(() => toast('Ce navigateur refuse d’enregistrer : tes données seront perdues en fermant la page')); } } },
+  set(k, v) { const put = () => localStorage.setItem(LS + k, v); try { try { put(); } catch { ls.del('shots'); ls.del('joint'); put(); } } catch { if (!remote && !warned) { warned = true; setTimeout(() => toast('Ce navigateur refuse d’enregistrer : tes données seront perdues en fermant la page')); } } },
   del(k) { try { localStorage.removeItem(LS + k); } catch {} },
   json(k) { try { return JSON.parse(ls.get(k)); } catch { return null; } }
 };
@@ -298,14 +298,14 @@ const V = {
     return `<header><div class="row between"><h1>${now ? 'Aujourd’hui' : cap(nice(d))}</h1><label class="pick">Autre jour<input type="date" id="fday" aria-label="Jour affiché" value="${d}" max="${x.T}"></label></div></header>
       <section>${dial(e.kcal / x.t.kcal, `<b class="num" id="kcal">${fr(now ? Math.abs(more) : e.kcal, 0)}</b><small>${!now ? 'kcal' : more < 0 ? 'kcal en trop' : 'kcal restantes'}</small>`)}
       ${macros(e, x.t)}${quick()}<div id="shots">${cards()}</div>
-      <div class="rows">${MEAL.map((name, i) => { const l = eats(d, i), q = idea.find(q => q.i === i), y = !l.length && eats(C.addDays(d, -1), i).length; return fold('m-' + i, name, (sips(l, i) || (q ? '' : '<p class="mute">Rien de noté.</p>')) + (q ? (l.length || i !== 2 ? `<p class="mute">Une idée${l.length ? ' avec ça' : ''}\u00a0:</p>` : '') + dish(q, true, l.length) : '') + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : q ? 'J’ai mangé autre chose' : 'Noter ce repas'}</button>` + (y || q ? `<div class="row">${y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}${q ? `<button class="txt" data-shift="${i}">Autre idée</button>` : ''}</div>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : q ? 'une idée' : '–', I.meal[i]); }).join('')}${[['Alcool', I.glass], ['Café', I.cup], ['Shaker', I.shake]].map(([name, icon], j) => { const i = j + 4, l = eats(d, i); return fold('m-' + i, name, sips(l, i), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : '', icon); }).join('')}</div>
+      <div class="rows">${MEAL.map((name, i) => { const l = eats(d, i), q = idea.find(q => q.i === i), y = !l.length && eats(C.addDays(d, -1), i).length; return fold('m-' + i, name, sips(l, i) + (q ? `<p class="mute">Une idée${l.length ? ' avec ça' : ', pas encore notée'}\u00a0:</p>` + dish(q, true, l.length) : '') + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : q ? 'J’ai mangé autre chose' : 'Noter ce repas'}</button>` + (y || q ? `<div class="row">${y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''}${q ? `<button class="txt" data-shift="${i}">Autre idée</button>` : ''}</div>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : q ? 'une idée' : '–', I.meal[i]); }).join('')}${[['Alcool', I.glass], ['Café', I.cup], ['Shaker', I.shake]].map(([name, icon], j) => { const i = j + 4, l = eats(d, i); return fold('m-' + i, name, sips(l, i), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : '', icon); }).join('')}</div>
       <div class="rows">${link('repas/menu', 'Menu de demain et courses')}${link('repas/cible', AIM[x.t.goal], `${fr(x.t.kcal, 0)} kcal`)}</div></section>`;
   },
   'repas/noter'(x) {
     if (!x.t) return V.jour(x);
     const recent = latest().filter(q => q.kcal >= 80 && !C.booze(q.n)).slice(0, 5);
     if (food) return `<header><button class="back" data-a="nofood">${svg(I.back)}Chercher</button><h1>${esc(food.n)}</h1></header><section>${foodForm()}</section>`;
-    return `${head(`Qu’as-tu mangé${foodMeal == null ? '' : `${foodMeal === 2 ? ' à la ' : ' au '}${MEAL[foodMeal].toLowerCase()}`}${foodDay ? `${foodMeal == null ? '' : ','} ${nice(foodDay)}` : ''} ?`, 'repas', 'Repas')}<section>${sample !== null ? `<form id="fai"><label for="ai-t">Touche le micro en bas à droite du clavier, puis parle</label><textarea id="ai-t" rows="4" aria-label="Ce que tu as mangé" placeholder="${['4 biscuits et 2 cafés avec un sucre', 'Un couscous au poulet et un yaourt', 'Un shaker de whey et une banane', 'Une omelette et une salade'][foodMeal] || (foodDay ? 'Le matin deux œufs et un café, à midi un couscous, le soir une soupe' : 'Ce matin deux œufs et un café, à midi un couscous, ce soir une soupe')}">${esc(unsent())}</textarea><button class="go">Noter</button></form><h2>Ou cherche un aliment</h2>` : ''}
+    return `${head(`Qu’as-tu mangé${foodMeal == null ? '' : `${foodMeal === 2 ? ' à la ' : ' au '}${MEAL[foodMeal].toLowerCase()}`}${foodDay ? `${foodMeal == null ? '' : ','} ${nice(foodDay)}` : ''} ?`, 'repas', 'Repas')}<section>${sample !== null ? `<form id="fai"><label for="ai-t">Touche le micro en bas à droite du clavier, puis parle</label><textarea id="ai-t" rows="3" aria-label="Ce que tu as mangé" placeholder="${['4 biscuits et 2 cafés avec un sucre', 'Un couscous au poulet et un yaourt', 'Un shaker de whey et une banane', 'Une omelette et une salade'][foodMeal] || (foodDay ? 'Le matin deux œufs et un café, à midi un couscous, le soir une soupe' : 'Ce matin deux œufs et un café, à midi un couscous, ce soir une soupe')}">${esc(unsent())}</textarea><div id="joint">${trayHtml()}</div></form><h2>Ou cherche un aliment</h2>` : ''}
       <form id="ffind"><input id="f-n" aria-label="Aliment" autocomplete="off" autocapitalize="none" enterkeyhint="search" placeholder="riz, œufs, skyr"></form><div class="rows" id="sug"></div>
       ${recent.length ? `<h2>Comme d’habitude</h2><div class="rows">${recent.map(q => `<button class="line" data-again="${esc(q.n)}"><span>${esc(q.n)}</span><small>${q.g ? C.units(q.n, q.g) || q.g + ' g' : ''}</small>${svg(I.plus)}</button>`).join('')}</div>` : ''}</section>`;
   },
@@ -409,7 +409,19 @@ function readFood() { // l'aliment et les grammes tels que saisis
 }
 const sumFood = () => { const e = $('f-sum'), q = readFood(); if (e) e.textContent = q ? `${fr(q.kcal, 0)} kcal, ${fr(q.p, 0)} g de protéines` : ''; };
 function addFood(items, d, m) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(items.length > 1 ? `${items.length} aliments ajoutés` : `Ajouté\u00a0: ${items[0].n}`, () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
-function tell(t) { const desc = t.trim().slice(0, 4000); if (!desc) return toast('Dis ou écris ce que tu as mangé'); document.activeElement?.blur(); const s = { d: fday(), m: nowSlot(), desc }; goTo('repas', () => ask(addShot(s))); } // un message dit ou écrit, d'un repas ou de toute la journée : Claude range chaque chose. d et m : pour ce qui n'a pas de moment dit
+// Images jointes au message en cours : { u : réduite, f : le fichier d'origine, tant que la page reste ouverte }. Elles l'attendent trois heures, comme ses mots
+let tray = (q => q?.l && Date.now() - q.t < 108e5 ? q.l.map(u => ({ u })) : [])(ls.json('joint')), clipping = 0; if (!tray.length) ls.del('joint');
+const keepTray = () => { ls.del('joint'); if (tray.length) try { localStorage.setItem(LS + 'joint', JSON.stringify({ t: Date.now(), l: tray.map(q => q.u) })); } catch {} }; // plus de place : elles restent dans la page
+const trayHtml = () => `${tray.length || clipping ? `<div class="tray">${tray.map((q, i) => `<button type="button" data-unclip="${i}" aria-label="Enlever l’image ${i + 1}"><img src="${esc(q.u)}" alt=""><i>×</i></button>`).join('')}${clipping ? '<span role="status" aria-label="Image en préparation"></span>' : ''}</div>` : ''}<div class="send">${canImg > tray.length ? `<button type="button" data-a="clip" aria-label="Joindre une image, ta commande par exemple">${svg(I.pic)}Image</button>` : ''}<button class="go"${clipping ? ' disabled' : ''}>Noter</button></div>`;
+const showTray = () => { const e = $('joint'); if (e) e.innerHTML = trayHtml(); }; // sans redessiner la page : le champ garde ses mots et son clavier
+async function clip(files) {
+  clipping++; showTray(); for (const f of files) if (tray.length < canImg) try { tray.push({ u: await shrink(f), f }); } catch { toast(AIERR.image_rejected); }
+  clipping--; keepTray(); showTray();
+}
+function tell(t, l = []) { // l : ses images
+  const desc = t.trim().slice(0, 4000), m = foodMeal, s = { d: fday(), m: nowSlot(), desc, ...(l.length && { src: l.map(q => q.u), photo: l.length }) }, files = l.map(q => q.f || blob(q.u)); if (!desc && !l.length) return toast('Dis ou écris ce que tu as mangé'); document.activeElement?.blur();
+  if (l.length) { tray = []; keepTray(); } goTo('repas', () => { if (!desc) return snap(files, false, m); const q = addShot(s); raw.set(q, files); ask(q); }); // une image sans un mot : comme avec « Album »
+} // un message dit ou écrit, d'un repas ou de toute la journée : Claude range chaque chose. d et m : pour ce qui n'a pas de moment dit
 const unsent = () => { const q = ls.json('dit'); return q?.s && Date.now() - q.t < 108e5 ? q.s : ''; }; // un message commencé et pas envoyé attend trois heures : l'iPhone peut recharger la page entre-temps
 const grow = e => { if (e) { e.style.height = ''; if (e.scrollHeight > e.clientHeight) e.style.height = e.scrollHeight + 'px'; } }; // le champ suit ce qui se dicte
 const dictate = () => { const e = $('ai-t'); e?.focus(); e?.setSelectionRange(e.value.length, e.value.length); };
@@ -418,20 +430,19 @@ function unlog(id) { const q = meals()[id]; if (q) put(mk('food-', q.d), id, { d
 const foodLine = (q, pre = '') => `<li><span>${esc(q.n)}<small>${fr(q.kcal, 0)} kcal</small></span>${q.g ? `<input id="${pre}g-${esc(q.id)}" data-fg="${esc(q.id)}" inputmode="numeric" aria-label="Grammes, ${esc(q.n)}" value="${esc(q.g)}"><small>g</small>` : ''}<button class="x" data-delf="${esc(q.id)}" aria-label="Supprimer : ${esc(q.n)}">×</button></li>`;
 const scaled = (q, g) => { const k = g / q.g; return { ...q, g: Math.round(g), kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; };
 const turns = () => ui('shift')?.a || [], likes = p => ({ no: p.no, whey: latest().some(q => /whey|poudre/i.test(q.n)) });
-function ideas(x) { // une idée par repas qui reste à prendre aujourd'hui. Rien de noté : la journée entière
-  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(eats(x.T, i).filter(q => !apart(q))).kcal > SIP)), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
-  return !list.length ? C.menu(x.t, likes(x.p), n, turns()) : open.length && x.t.kcal - x.eaten.kcal > 150 ? C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) : [];
+function ideas(x) { // une idée par repas qui reste à prendre aujourd'hui, jamais pour un repas dont l'heure est passée
+  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(eats(x.T, i).filter(q => !apart(q))).kcal > SIP)), soon = slotOf({ at: Date.now() }), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
+  return (!list.length ? C.menu(x.t, likes(x.p), n, turns()) : open.length && x.t.kcal - x.eaten.kcal > 150 ? C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) : []).filter(q => q.i >= soon); // sa part reste comptée : un repas pas noté n'est pas un repas sauté
 }
 // Ce qui se compte un par un : un toucher par œuf, par verre, par capsule, par cuillère de sucre, par dose de protéine ou de créatine. at : ses lignes (rowOf). n et g : l'aliment de la table et ses grammes, quand ils ne vont pas de soi. each : seulement des bols entiers, celui d'une photo garde ses grammes
 const EGG = [0, 1, 3], SIPS = { 'Œuf entier': { at: EGG, n: 'Œufs' }, 'Blanc seul': { at: EGG, n: 'Blanc d’œuf' }, 'Bol de pop-corn': { at: [3], n: 'Pop-corn', cl: '80 g, ', each: 1 }, 'Bière 24 cl': { at: [4] }, 'Bière 33 cl': { at: [4] }, Vin: { at: [4], cl: '12,5 cl, ' }, Pastis: { at: [4], cl: '2 cl, ' }, Capsule: { at: [5], n: 'Café ou thé sans sucre', g: 40 }, 'Cuillère de sucre': { at: [5], n: 'Sucre' }, Protéine: { at: [6], n: 'Whey, protéine en poudre', cl: '30 g, ' }, Créatine: { at: [6], cl: '5 g, ' } };
 const sip = k => { const { at, n = k, g } = SIPS[k], f = C.known(n); return { ...C.portion(f, g || f.u.g), ...(at[0] > 4 && { cup: at[0] - 4 }) }; };
 const isSip = (q, k) => { const { n, g } = sip(k); return q.n === n && q.g > 0 && !(SIPS[k].each && q.g % g); };
-function sips(l, i) { // la liste d'une ligne : ce qui se compte, puis le reste avec ses grammes
-  const all = Object.keys(SIPS).filter(k => SIPS[k].at.includes(i)), rows = all.map(k => {
-    const { g, kcal } = sip(k), x = l.reduce((a, q) => a + (isSip(q, k) ? q.g : 0), 0) / g; // des œufs pesés par une photo : au demi près
-    return `<li><span>${k}<small>${SIPS[k].cl || ''}${kcal} kcal</small></span>${x ? `<button class="sip" data-unsip="${k}" data-in="${i}" aria-label="Un de moins : ${k}">${svg(I.less)}</button><b>${fr(i < 4 ? Math.max(.5, C.round(x, .5)) : x)}</b>` : ''}<button class="sip" data-sip="${k}" data-in="${i}" aria-label="Un de plus : ${k}">${svg(I.plus)}</button></li>`;
-  }).concat(l.filter(q => !all.some(k => isSip(q, k))).map(q => foodLine(q)));
-  return rows.length ? `<ul class="list">${rows.join('')}</ul>` : '';
+function sips(l, i) { // la liste d'une ligne : seulement ce qui est noté, ce qui se compte d'abord, puis le reste avec ses grammes. Dessous, en boutons, ce qui peut s'ajouter d'un toucher : rangé dans la liste, un œuf jamais mangé passait pour noté
+  const all = Object.keys(SIPS).filter(k => SIPS[k].at.includes(i)), n = k => l.reduce((a, q) => a + (isSip(q, k) ? q.g : 0), 0) / sip(k).g, some = all.filter(n), none = all.filter(k => !n(k)), rows = some.map(k => // des œufs pesés par une photo : au demi près
+    `<li><span>${k}<small>${SIPS[k].cl || ''}${sip(k).kcal} kcal</small></span><button class="sip" data-unsip="${k}" data-in="${i}" aria-label="Un de moins : ${k}">${svg(I.less)}</button><b>${fr(i < 4 ? Math.max(.5, C.round(n(k), .5)) : n(k))}</b><button class="sip" data-sip="${k}" data-in="${i}" aria-label="Un de plus : ${k}">${svg(I.plus)}</button></li>`
+  ).concat(l.filter(q => !all.some(k => isSip(q, k))).map(q => foodLine(q)));
+  return (rows.length ? `<ul class="list">${rows.join('')}</ul>` : '<p class="mute">Rien de noté.</p>') + (none.length ? `<div class="taps">${none.map(k => `<button data-sip="${k}" data-in="${i}" aria-label="Ajouter : ${k}">${svg(I.plus)}${k}</button>`).join('')}</div>` : '');
 }
 const dish = (q, now, more) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul>${now ? `<button${more ? '' : ' class="go"'} data-ate="${q.i}">J’ai ${more ? 'aussi ' : ''}mangé ça</button>` : `<div class="row"><button data-shift="${q.i}">Autre idée</button></div>`}`;
 const shopList = x => C.shopping(Array.from({ length: 7 }, (_, i) => C.menu(x.t, likes(x.p), C.dayNum(x.T) + i, turns())));
@@ -439,32 +450,34 @@ const weight = g => g >= 1000 ? fr(g / 1000, 2) + ' kg' : g + ' g';
 const shopHtml = x => `<ul class="list">${shopList(x).map(q => `<li><span>${esc(q.n)}</span><small>${q.u}</small><b>${weight(q.g)}</b></li>`).join('')}</ul><button data-a="shop">Copier la liste</button>`; // poids crus
 
 /* ---------- Photo de l'assiette, capture d'une commande ou d'une pesée : Claude reconnaît, l'app note tout de suite, tu corriges au besoin ---------- */
-// Une carte par envoi : { id, t : envoyée le, d et m : jour et repas, at : heure de l'image, src : images réduites, desc : message dit ou écrit, off : lignes d'avant qu'il a corrigées ou retirées, idle : rien à en tirer, photo : envoi d'une image, fix : correction, told : corrections déjà faites, seen : ce que Claude a trouvé, avant qu'il y touche, more : images d'avant celle qu'il vient d'ajouter, ids : aliments notés, same : ce repas était déjà noté, note, err, done, busy }
+// Une carte par envoi : { id, t : envoyée le, d et m : jour et repas, at : heure de l'image, src : images réduites, desc : message dit ou écrit, off : lignes d'avant qu'il a corrigées ou retirées, idle : rien à en tirer, photo : envoi d'une image, fix : correction, told : corrections déjà faites, seen : ce que Claude a trouvé, avant qu'il y touche, pre : combien d'images avant celle qu'il vient d'ajouter, null une fois lue, ids : aliments notés, same : ce repas était déjà noté, note, err, done, busy }
 // Une pesée : weigh, puis got : ce qui est noté, par jour, et was : ce qu'il y avait avant
 // Gardées dans ce navigateur le temps de servir : une photo prise ici n'est pas dans la pellicule, et l'iPhone peut recharger la page entre-temps
 const AT = ['au petit-déjeuner', 'au déjeuner', 'à la collation', 'au dîner'], asks = new Map(), line = new Map(); // asks : appels en cours, pour pouvoir les arrêter. line : les mêmes, chacun avec sa fin
 const close = (a, b) => Math.abs(a - b) < 9e6; // deux images à moins de 2 h 30 : une commande passée à 11 h 20 et son bol à 12 h 10 sont le même repas, de part et d'autre de 11 h 30
 let shots = (ls.json('shots') || []).map(s => s.busy ? { ...s, busy: false, err: 'Analyse interrompue.' } : s);
-const alive = s => s.busy || Date.now() - (s.done || s.t) < (!s.ids && !s.idle ? 864e5 : s.weigh || !s.src ? 18e5 : 108e5); // un jour si elle attend encore. Une fois notée, ou s'il n'y avait rien à ajouter, une demi-heure, ou trois heures avec ses images : sa commande peut s'ajouter après coup
+const alive = s => s.busy || Date.now() - (s.done || s.t) < (!s.ids && !s.idle ? 864e5 : s.weigh || s.idle ? 18e5 : 108e5); // un jour si elle attend encore. Une fois notée, trois heures : sa commande peut s'ajouter après coup. Une pesée, ou un message sans rien à ajouter, une demi-heure
 const shotOf = id => shots.find(s => s.id === id), still = ids => (ids || []).filter(id => meals()[id]).map(id => ({ id, ...meals()[id] })), kept = s => still(s.ids); // still : ceux qui n'ont pas été effacés depuis
 const keepShots = () => { for (const l of [shots, shots.map(s => ({ ...s, src: '' }))]) try { if (l.length) localStorage.setItem(LS + 'shots', JSON.stringify(l)); else ls.del('shots'); return; } catch {} }; // plus de place : les cartes restent, sans leurs images
 const pics = s => [].concat(s.src || []), raw = new WeakMap(); // raw : les fichiers d'origine, tant que la page reste ouverte, pour agrandir une étiquette
-const blob = u => new Blob([Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' }), crop = (s, n) => { Object.assign(s, { src: pics(s).slice(0, n), photo: n, more: 0 }); raw.set(s, (raw.get(s) || []).slice(0, n)); }; // crop : les images ajoutées repartent
+const blob = u => new Blob([Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' }), crop = (s, n) => { Object.assign(s, { src: n ? pics(s).slice(0, n) : '', photo: n, pre: null }); raw.set(s, (raw.get(s) || []).slice(0, n)); }; // crop : les images ajoutées repartent
 if (!shots.every(alive)) { shots = shots.filter(alive); keepShots(); } // les images périmées sont effacées à l'ouverture
+const spoken = s => !!s.desc || !s.photo; // un message, avec ou sans image : il peut toucher plusieurs repas
 const ROWS = [...MEAL, 'Alcool', 'Café', 'Shaker'], where = q => ROWS[q.i] + (q.d !== today() ? ', ' + nice(q.d) : foodDay ? ', aujourd’hui' : '');
-const what = l => l.map(q => { const k = q.cup && Object.keys(SIPS).find(k => isSip(q, k)), n = k || q.n; return `${n[0].toLowerCase() + n.slice(1)} ${k ? '× ' + fr(q.g / sip(k).g) : q.g + '\u00a0g'}`; }).join(', ');
+const what = l => l.map(q => { const k = (q.cup || rowOf(q) === 4) && Object.keys(SIPS).find(k => isSip(q, k) && (q.cup || !(q.g % sip(k).g))), n = k || q.n; return `${n[0].toLowerCase() + n.slice(1)} ${k ? '× ' + fr(q.g / sip(k).g) : q.g + '\u00a0g'}`; }).join(', ');
 const spread = l => { const o = {}; for (const q of l) (o[q.d + rowOf(q)] ??= []).push(q); return Object.keys(o).sort().map(k => ({ d: k.slice(0, 10), i: +k.slice(10), l: o[k] })); }; // par jour, puis dans l'ordre des lignes de « Repas »
 const follow = s => { const l = spread(kept(s)); if (l.length === 1) Object.assign(s, { d: l[0].d, m: slotOf(l[0].l[0]) }); }; // il ne reste qu'un repas de ce message : la carte et ses choix sont les siens
 function card(s) { // plusieurs repas d'un coup : une ligne de texte chacun, les grammes se changent dans la liste juste en dessous
   follow(s);
-  const l = kept(s), t = C.total(l), by = spread(l), many = !s.src && by.length > 1, when = where(by.length === 1 ? by[0] : { d: s.d, i: s.m }), said = s.src || !s.desc ? '' : `<p class="mute said">« ${esc(s.desc)} »</p>`;
+  const l = kept(s), t = C.total(l), by = spread(l), many = spoken(s) && by.length > 1, when = where(by.length === 1 ? by[0] : { d: s.d, i: s.m }), said = !s.desc ? '' : `<p class="mute said">« ${esc(s.desc)} »</p>`;
   const box = body => `<div class="shot${s.weigh ? ' kg' : ''}" id="shot-${s.id}">${body}</div>`, top = (h, body) => `<div class="top">${s.src ? `<span class="pics n${pics(s).length}">${pics(s).map(u => `<img src="${esc(u)}" alt="Ton image">`).join('')}</span>` : ''}<div><h3>${h}</h3>${body}</div></div>`;
   const say = (label, hint, go) => `<form data-shot="${s.id}"><label>${label}<input id="say-${s.id}" autocomplete="off" enterkeyhint="send" placeholder="${hint}" value="${esc(s.fix)}"></label><button${s.ids || s.idle ? '' : ' class="go"'}>${go}</button>${s.ids || s.idle ? '' : `<button type="button" class="txt" data-shut="${s.id}">Retirer</button>`}</form>`;
-  const add = s.weigh || sample === null || canImg < 2 ? '' : s.more && s.ids && !s.busy ? `<button data-redo="${s.id}">Réessayer</button>` : pics(s).length === 1 ? `<button data-add="${s.id}">${svg(I.pic)}Ajouter une image</button>` : ''; // la commande après la photo du bol, ou l'inverse
+  const add = s.weigh || sample === null || canImg <= pics(s).length ? '' : s.pre != null && s.ids && !s.busy ? `<button data-redo="${s.id}">Réessayer</button>` : pics(s).length === 1 || s.desc && !s.src ? `<button data-add="${s.id}">${svg(I.pic)}Ajouter une image</button>` : ''; // la commande après la photo du bol, ou l'inverse
   if (s.busy) return box(`${top(s.weigh ? 'Claude lit ta pesée…' : s.photo ? `Claude regarde ${s.photo > 1 ? 'tes images' : 'ton image'}…` : 'Claude calcule…', said + '<p class="mute">Ça se note tout seul, tu peux continuer.</p>')}${add}<button class="txt" data-stop="${s.id}">Arrêter</button>`);
   if (!s.ids && s.weigh) return box(`${top('Rien de noté', `<p>${esc(s.err)}</p>`)}<form data-shot="${s.id}"><button class="go">Réessayer</button><button type="button" class="txt" data-shut="${s.id}">Retirer</button></form>`);
   if (!s.ids && s.idle) return box(`${top('Rien à ajouter', `${said}<p>${esc(s.err)}</p>`)}<button class="go" data-shut="${s.id}">C’est bon</button>${fold('fix-' + s.id, 'Corriger', say('Dis-le autrement', 'à midi j’ai oublié un yaourt', 'Réessayer'))}`);
-  if (!s.ids) return box(`${top('Rien de noté', `${said}<p>${esc(s.err)}</p>`)}${say('Aide-le avec des mots', 'tajine de poulet, j’en ai mangé un tiers', 'Réessayer')}`);
+  if (!s.ids && s.desc) return box(`${top('Pas encore noté', `${said}<p>${esc(s.err)}</p>`)}<button class="go" data-redo="${s.id}">Réessayer</button>${add}<div class="row"><button class="txt" data-edit="${s.id}">Modifier</button><button class="txt" data-shut="${s.id}">Retirer</button></div>`); // son message est gardé
+  if (!s.ids) return box(`${top('Rien de noté', `<p>${esc(s.err)}</p>`)}${say('Aide-le avec des mots', 'tajine de poulet, j’en ai mangé un tiers', 'Réessayer')}`);
   if (s.weigh) {
     const ds = Object.keys(s.got).sort().reverse(), one = s.got[ds[0]], out = C.odd(days(), C.addDays(today(), -100), today()), far = ds.some(d => out.has(d)), hit = reached(ds), day = d => d === today() ? 'aujourd’hui' : nice(d);
     return box(`${top(ds.length > 1 ? `${ds.length} pesées notées` : `Pesée\u00a0: ${fr(one.w)}\u00a0kg`, ds.length > 1 ? `<ul class="list">${ds.map(d => `<li><span>${day(d)}</span><small>${fr(s.got[d].w)} kg</small></li>`).join('')}</ul>` : `<p>${cap(dot([day(ds[0]), fatty(one)].filter(Boolean).join(', ')))}</p>`)}
@@ -473,7 +486,7 @@ function card(s) { // plusieurs repas d'un coup : une ligne de texte chacun, les
   return box(`${top(l.length ? `${many ? 'Noté' : when}\u00a0: ${fr(t.kcal, 0)}\u00a0kcal` : s.off?.length ? 'C’est corrigé' : 'Rien de gardé', many ? by.map(q => `<p><b>${where(q)}\u00a0:</b> ${esc(what(q.l))}</p>`).join('') : l.length ? `<p>${esc(cap(what(l)))}.</p>` : '')}
     ${s.err ? `<p><b>${esc(s.err)}</b></p>` : ''}${(l.length || s.off?.length) && (s.same || s.note) ? `<p class="mute">${s.same ? 'Ce repas était déjà noté : il est mis à jour, pas compté deux fois. ' : ''}${s.note ? esc(dot(s.note)) : ''}</p>` : ''}
     <button class="go" data-shut="${s.id}">C’est bon</button>${add}
-    ${fold('fix-' + s.id, 'Corriger', `${say('Dis ce qui change', 'c’était du bœuf, j’ai laissé la moitié du riz', 'Recalculer')}${l.length && !many ? `<ul class="list">${l.map(q => foodLine(q, 'c')).join('')}</ul>` : ''}${many || !l.length && s.off ? '' : `<div class="fields">${by[0]?.i > 4 ? '' : `<label>Repas<select id="shm-${s.id}" data-shm="${s.id}">${opt(Object.fromEntries(MEAL.map((m, i) => [i, m])), s.m)}</select></label>`}<label>Jour<input type="date" id="shd-${s.id}" data-shd="${s.id}" value="${s.d}" max="${today()}"></label></div>`}${l.length || s.off?.length ? `<button class="txt" data-none="${s.id}">${s.off?.length ? 'Annuler ce message' : 'Tout retirer'}</button>` : ''}${s.photo ? '<p class="mute">Portions plus justes avec une photo de dessus, assiette entière.</p>' : ''}`)}`);
+    ${fold('fix-' + s.id, 'Corriger', `${say('Dis ce qui change', 'c’était du bœuf, j’ai laissé la moitié du riz', 'Recalculer')}${l.length && !many ? `<ul class="list">${l.map(q => foodLine(q, 'c')).join('')}</ul>` : ''}${many || !l.length && s.off ? '' : `<div class="fields">${by[0]?.i > 4 ? '' : `<label>Repas<select id="shm-${s.id}" data-shm="${s.id}">${opt(Object.fromEntries(MEAL.map((m, i) => [i, m])), s.m)}</select></label>`}<label>Jour<input type="date" id="shd-${s.id}" data-shd="${s.id}" value="${s.d}" max="${today()}"></label></div>`}${l.length || s.off?.length ? `<button class="txt" data-none="${s.id}">${s.off?.length ? 'Annuler ce message' : 'Tout retirer'}</button>` : ''}${s.photo && !s.desc ? '<p class="mute">Portions plus justes avec une photo de dessus, assiette entière.</p>' : ''}`)}`);
 }
 const cards = (weigh, max = 1 / 0) => shots.filter(s => alive(s) && (!weigh || s.weigh) && (s.busy || !s.ids || Date.now() - s.done < max)).map(card).join(''), board = s => main.querySelector(s.weigh ? '#shots' : '#shots:not(.only)'); // board : où sa carte s'affiche. « Ta pesée » ne montre que les pesées
 function paint(s, show) { // la carte d'un envoi change : la page suit, sans couper une saisie en cours
@@ -491,11 +504,11 @@ async function shrink(f, z = { x: 0, y: 0, w: 1, h: 1, turn: 0 }) { // JPEG à l
     g.drawImage(i, -a * z.x / z.w, -b * z.y / z.h, a / z.w, b / z.h); return c.toDataURL('image/jpeg', .85); // image entière, le cadre coupe le reste : Safari se trompe de zone dans une photo que l'iPhone a rangée couchée
   } finally { URL.revokeObjectURL(u); }
 }
-async function snap(files, weigh) { // la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner. Plusieurs images du même repas partent ensemble, une sans date suit les autres. À moins d'une heure et demie l'une de l'autre, c'est le même repas : le déjeuner ou le dîner, pas ce qui le touche. Une capture dit quand elle a été faite, pas quand il a mangé : elle va avec la photo la plus proche
+async function snap(files, weigh, meal) { // meal : le repas ouvert dans la liste, s'il y en a un. Sinon, la date écrite dans la photo choisit le jour et le repas : une photo du midi envoyée le soir va au déjeuner. Plusieurs images du même repas partent ensemble, une sans date suit les autres. À moins d'une heure et demie l'une de l'autre, c'est le même repas : le déjeuner ou le dîner, pas ce qui le touche. Une capture dit quand elle a été faite, pas quand il a mangé : elle va avec la photo la plus proche
   const now = Date.now(), past = tab() === 'repas' ? foodDay : null, sets = [];
   const caps = new Set(), at = await Promise.all(files.map(async f => { try { const s = new TextDecoder('latin1').decode(await f.slice(0, 262144).arrayBuffer()); if (f.type === 'image/png' || /Screenshot/.test(s)) caps.add(f); return C.takenAt(s, now, weigh ? 730 : 3); } catch { return now; } })), other = at.find(t => t !== now) ?? now;
   files.map((f, i) => ({ f, t: at[i] === now ? other : at[i] })).sort((a, b) => a.t - b.t).forEach(({ f, t }) => {
-    const d = past || C.dayOf(t), m = slotOf({ at: t }), q = sets.at(-1); if (q && q.d === d && q.l.length < canImg && (q.m === m || t - q.at < 54e5)) { q.l.push(f); q.at = t; if (m % 2) q.m = m; } else sets.push({ d, m, at: t, l: [f] });
+    const d = past || C.dayOf(t), m = meal ?? slotOf({ at: t }), q = sets.at(-1); if (q && q.d === d && q.l.length < canImg && (q.m === m || t - q.at < 54e5)) { q.l.push(f); q.at = t; if (m % 2) q.m = m; } else sets.push({ d, m, at: t, l: [f] });
   });
   const seen = q => q.l.some(f => !caps.has(f)); if (!weigh) for (const q of sets.filter(q => !seen(q))) { const [to] = sets.filter(seen).sort((a, b) => Math.abs(a.at - q.at) - Math.abs(b.at - q.at)); if (to && to.l.length + q.l.length <= canImg) { to.l.push(...q.l); sets.splice(sets.indexOf(q), 1); } }
   for (const q of sets) q.s = addShot({ photo: q.l.length, d: q.d, m: q.m, at: q.at, ...(weigh && { weigh: 1 }) });
@@ -510,27 +523,29 @@ async function join(s, files) { // une image de plus pour ce repas, sa commande 
   document.activeElement?.blur(); asks.get(s.id)?.abort(); asks.delete(s.id); Object.assign(s, { busy: true, err: '' }); paint(s);
   for (const f of files.slice(0, canImg - n)) try { src.push(await shrink(f)); ok.push(f); } catch {}
   if (!s.busy || !shots.includes(s)) return; // arrêtée ou effacée entre-temps
-  if (ok.length) { raw.set(s, [...was, ...ok]); Object.assign(s, { src, photo: src.length, more: s.more || n }); } else toast(AIERR.image_rejected);
+  if (ok.length) { raw.set(s, [...was, ...ok]); Object.assign(s, { src, photo: src.length, pre: s.pre ?? n }); } else toast(AIERR.image_rejected);
   if (ok.length || !s.ids) ask(s); else { s.busy = false; keepShots(); paint(s); }
 }
 async function ask(s, again) { // une demande à la fois par repas, et pour des images proches : la suivante sait ainsi ce qui vient d'être noté, et ne le compte pas deux fois. again : il réessaie, or claude.ai redonne la même réponse à la même demande pendant 5 minutes
-  const ctl = new AbortController(), prev = [...line.values()].filter(({ s: q }) => q.weigh || s.weigh ? q.weigh && s.weigh : !q.photo || !s.photo || q.d === s.d && (q.m === s.m || close(q.at, s.at))).map(q => q.wait); // un message dit peut toucher n'importe quel repas : il attend tout le monde
+  const ctl = new AbortController(), prev = [...line.values()].filter(({ s: q }) => q.weigh || s.weigh ? q.weigh && s.weigh : spoken(q) || spoken(s) || q.d === s.d && (q.m === s.m || close(q.at, s.at))).map(q => q.wait); // un message dit peut toucher n'importe quel repas : il attend tout le monde
   let end, r, had = [], day = [], on = null; // day : les lignes que Claude a eues sous les yeux, dans l'ordre de leurs numéros. on : pour un message, les jours dont il parle
   line.set(ctl, { s, wait: new Promise(ok => end = () => { line.delete(ctl); ok(); }) }); ctl.signal.addEventListener('abort', () => end());
   asks.get(s.id)?.abort(); asks.set(s.id, ctl); s.busy = true; s.err = ''; s.idle = false; keepShots(); paint(s);
   try {
     await asking; if (!sample) throw { code: 'sampling_disabled' }; await Promise.all(prev); if (ctl.signal.aborted) throw { code: 'cancelled' };
-    const src = pics(s).slice(0, canImg), photo = src.length, own = kept(s), anew = s.more && photo, l = anew ? [] : own, near = mealsOf(s.d).filter(q => !q.cup && !own.some(k => k.id === q.id)), far = q => Math.abs(q.pic - s.at), by = near.filter(q => slotOf(q) !== s.m && close(q.pic, s.at)), pic = Math.min(...by.map(far)); // anew : une image s'est ajoutée, tout se recompte. by : l'image la plus proche, notée à un autre repas. Les cafés touchés un par un n'y sont pour rien
+    const src = pics(s).slice(0, canImg), photo = src.length, own = kept(s), anew = s.pre != null && photo, l = anew ? [] : own, near = mealsOf(s.d).filter(q => !q.cup && !own.some(k => k.id === q.id)), far = q => Math.abs(q.pic - s.at), by = near.filter(q => slotOf(q) !== s.m && close(q.pic, s.at)), pic = Math.min(...by.map(far)); // anew : une image s'est ajoutée, tout se recompte. by : l'image la plus proche, notée à un autre repas. Les cafés touchés un par un n'y sont pour rien
     if (!l.length) had = near.filter(q => slotOf(q) === s.m || by.includes(q) && far(q) === pic);
-    const say = (text, l) => sample.json(text, { signal: ctl.signal, ...(again && { cache: false }), ...(photo ? { images: l.map(blob) } : {}) }), send = async (o, l) => C.plateRead(await say(C.plateAsk(o), l));
-    const usual = l => latest().filter(q => q.g > 0 && !l.some(k => k.n === q.n)).slice(0, 25), files = raw.get(s) || [], o = { photo, zoom: !!files.length && photo < canImg, fix: anew ? told(s).join(' ; ') : s.fix, before: l, note: l.length ? s.note : '', had, meal: MEAL[s.m], plate: profile()?.plate, usual: usual([...own, ...had]) };
-    if (!photo && !s.weigh) { // un message : Claude a sous les yeux tout ce qui est noté ce jour-là, et les jours qu'il nomme. Rien ne se compte deux fois
+    const say = (text, l) => sample.json(text, { signal: ctl.signal, ...(again && { cache: false }), ...(photo ? { images: l.map(blob) } : {}) }).catch(e => { const r = e?.code === 'invalid_json' && C.salvage(e.text); if (r) return r; throw e; }), send = async (o, l) => C.plateRead(await say(o.desc ? C.sayAsk(o) : C.plateAsk(o), l)); // réponse abîmée : l'app garde tout ce qui s'y lit
+    const usual = l => latest().filter(q => q.g > 0 && !l.some(k => k.n === q.n)).slice(0, 25), files = raw.get(s) || []; let o = { photo, zoom: !!files.length && photo < canImg, fix: anew ? told(s).join(' ; ') : s.fix, before: l, note: l.length ? s.note : '', had, meal: MEAL[s.m], plate: profile()?.plate, usual: usual([...own, ...had]) };
+    if (!s.weigh && (s.desc || !photo)) { // un message : Claude a sous les yeux tout ce qui est noté ce jour-là, et les jours qu'il nomme. Rien ne se compte deux fois. Les autres jours, il les a aussi, pour comprendre « comme hier »
       const desc = s.desc || s.fix, fix = s.desc ? s.fix : '', named = C.daysIn(`${desc} ${fix}`), days = Object.keys(named).length || s.d !== today() && /aujourd.?hui/i.test(desc + fix) ? { 'aujourd’hui': today(), ...named } : null; on = [...new Set([s.d, ...own.map(q => q.d), ...Object.values(days || {})])].sort(); day = on.flatMap(d => mealsOf(d).sort((a, b) => rowOf(a) - rowOf(b)));
-      r = C.plateRead(await say(C.sayAsk({ desc, fix, meal: MEAL[s.m], mine: fix ? own.map(q => day.findIndex(k => k.id === q.id) + 1) : [], list: day.map(q => ({ ...q, row: ROWS[rowOf(q)] })), usual: usual(day), day: s.d, days })));
-    } else if (!s.weigh) r = await send(o, src);
+      const noted = [...new Set(Object.values(meals()).map(q => q.d))].sort(), first = noted[0], past = [...new Set([first, ...noted.filter(d => !on.includes(d)).slice(-10)])].filter(d => d && !on.includes(d)).flatMap(d => spread(mealsOf(d)));
+      o = { desc, fix, meal: MEAL[s.m], mine: fix || anew ? own.map(q => day.findIndex(k => k.id === q.id) + 1) : [], list: day.map(q => ({ ...q, row: ROWS[rowOf(q)] })), usual: usual([...day, ...past.flatMap(q => q.l)]), past: past.map(q => ({ ...q, row: ROWS[q.i] })), first: first < s.d ? first : '', day: s.d, days, photo, added: anew ? photo - s.pre : 0, zoom: o.zoom, plate: o.plate };
+    }
+    if (!s.weigh) r = await send(o, src);
     if (r && o.zoom && r.zoom.length && !r.items.length) { const near = []; for (const z of r.zoom.slice(0, canImg - photo)) try { near.push(await shrink(files[z.n] || files[0], z)); } catch {} r = await send({ ...o, zoom: false, near: near.length }, [...src, ...near]); } // étiquette trop petite : Claude la revoit en grand, une seule fois
     if (r?.weigh && !r.items.length && !s.ids) s.weigh = 1; if (s.weigh) r = C.weighRead(await say(C.weighAsk(s.d), src), s.d, today()); // une pesée envoyée avec le bouton des repas est relue comme telle. Ajoutée à un repas déjà noté, elle a sa propre carte
-  } catch (e) { if (asks.get(s.id) === ctl) { const m = aiError(e); s.err = s.weigh && WEIGHERR[e?.code] || m; } r = null; }
+  } catch (e) { if (asks.get(s.id) === ctl) { const m = aiError(e), t = e?.code === 'invalid_json' && C.spoke(e.text); s.err = s.weigh && WEIGHERR[e?.code] || (t ? `Claude répond\u00a0: «\u00a0${t}\u00a0»` : s.desc && e?.code === 'invalid_json' ? 'Claude a mal répondu. Ton message est gardé : réessaie.' : m); } r = null; }
   try {
     if (asks.get(s.id) !== ctl) return; // arrêté, effacé ou relancé entre-temps
     asks.delete(s.id); s.busy = false; const too = !s.weigh && r?.weigh && addShot({ weigh: 1, photo: s.photo, d: s.d, m: s.m, src: s.src }); // un repas et une pesée envoyés ensemble
@@ -542,19 +557,19 @@ async function ask(s, again) { // une demande à la fois par repas, et pour des 
 }
 const told = s => [...(s.told || []), ...(s.seen || []).map(([n, g], i) => { const now = meals()[s.ids[i]]?.g || 0; return now !== g && `${n} : ${now} g`; }), s.fix].filter(Boolean); // tout ce qu'il a précisé : ses mots, et les poids changés ou retirés au doigt
 function book(s, r, had) { // note les aliments. Après une correction, ou si ce repas était déjà noté (had), ils remplacent ceux d'avant
-  const own = kept(s), n = s.more, all = told(s), was = { ids: s.ids, note: s.note, told: s.told, seen: s.seen }, wine = r.items.some(q => C.booze(q.n)), old = r.same ? own.concat(still(had).filter(q => C.booze(q.n) ? wine : !apart(q) || r.items.some(k => k.n === q.n))) : own, same = old.length > own.length; if (same) s.m = [s.m, ...old.map(slotOf)].find(m => m % 2) ?? s.m; // entre deux repas : le déjeuner ou le dîner
+  const own = kept(s), n = s.pre, all = told(s), was = { ids: s.ids, note: s.note, told: s.told, seen: s.seen }, wine = r.items.some(q => C.booze(q.n)), old = r.same ? own.concat(still(had).filter(q => C.booze(q.n) ? wine : !apart(q) || r.items.some(k => k.n === q.n))) : own, same = old.length > own.length; if (same) s.m = [s.m, ...old.map(slotOf)].find(m => m % 2) ?? s.m; // entre deux repas : le déjeuner ou le dîner
   const ids = r.items.map(q => { const id = uid(); relog({ id, ...q, d: s.d, m: s.m, at: Date.now(), ...(s.at && { pic: s.at }) }); return id; }); old.forEach(q => unlog(q.id));
-  Object.assign(s, { ids, same, note: r.note, told: all, seen: r.items.map(q => [q.n, q.g]), fix: '', more: 0, done: Date.now() }); if (same) shots = shots.filter(q => q === s || !q.ids || kept(q).length); opened.delete('fix-' + s.id); // une carte vidée s'en va
-  if (old.length || !board(s)) toast(`${same ? 'Repas déjà noté, mis à jour' : `Noté ${AT[s.m]}${s.d === today() ? '' : ', ' + nice(s.d)}`} : ${fr(C.total(r.items).kcal, 0)} kcal`, () => { ids.forEach(unlog); old.forEach(relog); if (own.length) { Object.assign(s, was); if (n) crop(s, n); } else shots = shots.filter(q => q !== s); keepShots(); });
+  Object.assign(s, { ids, same, note: r.note, told: all, seen: r.items.map(q => [q.n, q.g]), fix: '', pre: null, done: Date.now() }); if (same) shots = shots.filter(q => q === s || !q.ids || kept(q).length); opened.delete('fix-' + s.id); // une carte vidée s'en va
+  if (old.length || !board(s)) toast(`${same ? 'Repas déjà noté, mis à jour' : `Noté ${AT[s.m]}${s.d === today() ? '' : ', ' + nice(s.d)}`} : ${fr(C.total(r.items).kcal, 0)} kcal`, () => { ids.forEach(unlog); old.forEach(relog); if (own.length) { Object.assign(s, was); if (n != null) crop(s, n); } else shots = shots.filter(q => q !== s); keepShots(); });
 }
 function jot(s, r, day, on) { // un message : chaque chose va au repas et au jour nommés. Seules les lignes qu'il corrige ou retire s'en vont ; effacées à la main entre-temps, elles ne reviennent pas
   const nth = i => day[i - 1], now = i => still([nth(i)?.id])[0], own = kept(s), items = r.items.filter(q => !nth(q.of) || now(q.of)), old = still([...new Set([...(r.out || []), ...items.map(q => q.of)].map(i => nth(i)?.id))]); if (!items.length && !old.length) return false;
-  const w = placed(`${s.desc || ''} ${s.fix}`, s.d, s.m), was = { ids: s.ids, off: s.off, note: s.note, d: s.d, m: s.m, done: s.done };
+  const w = placed(`${s.desc || ''} ${s.fix}`, s.d, s.m), was = { ids: s.ids, off: s.off, note: s.note, d: s.d, m: s.m, done: s.done }, n = s.pre;
   const ids = items.map(({ of, m, d, ...q }) => { const id = uid(), k = now(of); relog({ id, ...q, d: on.includes(d) ? d : k?.d ?? w.d, m: m ?? (k ? slotOf(k) : w.m), at: Date.now() }); return id; }); old.forEach(q => unlog(q.id));
-  Object.assign(s, { ids: [...own.filter(q => !old.some(k => k.id === q.id)).map(q => q.id), ...ids], off: [...(s.off || []), ...old.filter(q => !own.some(k => k.id === q.id))], note: r.note, fix: '', done: Date.now() });
+  Object.assign(s, { ids: [...own.filter(q => !old.some(k => k.id === q.id)).map(q => q.id), ...ids], off: [...(s.off || []), ...old.filter(q => !own.some(k => k.id === q.id))], note: r.note, fix: '', pre: null, done: Date.now() });
   const l = still(ids), by = spread(l), one = by.length === 1 && by[0].i < 4;
   if (old.length) shots = shots.filter(q => q === s || !q.ids || q.weigh || kept(q).length); opened.delete('fix-' + s.id);
-  if (old.length || !board(s)) toast(l.length && by.length === 1 && !one ? `${old.length ? 'Corrigé' : 'Noté'} : ${what(l)}` : l.length ? `${old.length ? 'Corrigé' : 'Noté'}${one ? ` ${AT[by[0].i]}${by[0].d === today() ? '' : ', ' + nice(by[0].d)}` : ''} : ${fr(C.total(l).kcal, 0)} kcal` : `Enlevé : ${old.length > 2 ? old.length + ' aliments' : what(old)}`, () => { ids.forEach(unlog); old.forEach(relog); if (was.ids) Object.assign(s, was); else shots = shots.filter(q => q !== s); keepShots(); }); return true;
+  if (old.length || !board(s)) toast(l.length && by.length === 1 && !one ? `${old.length ? 'Corrigé' : 'Noté'} : ${what(l)}` : l.length ? `${old.length ? 'Corrigé' : 'Noté'}${one ? ` ${AT[by[0].i]}${by[0].d === today() ? '' : ', ' + nice(by[0].d)}` : ''} : ${fr(C.total(l).kcal, 0)} kcal` : `Enlevé : ${old.length > 2 ? old.length + ' aliments' : what(old)}`, () => { ids.forEach(unlog); old.forEach(relog); if (was.ids) { Object.assign(s, was); if (n != null) crop(s, n); } else shots = shots.filter(q => q !== s); keepShots(); }); return true;
 }
 const reached = d => { const q = ctx().goals?.find(q => q.done && d.includes(q.done) && q.end >= today()); return q ? `${goalOf(q.end)} atteint` : ''; }; // d : les jours des pesées qui viennent d'être notées
 function weighed(s, got) { // note la pesée lue. Une liste de pesées ne ramène pas celles supprimées à la main
@@ -563,7 +578,7 @@ function weighed(s, got) { // note la pesée lue. Une liste de pesées ne ramèn
   Object.assign(s, { ids: [], got, was, done: Date.now() }); if (!board(s)) toast(reached(Object.keys(got)) || 'Pesée notée', () => { unweigh(s); shut(s); });
 }
 function unweigh(s) { for (const d in s.got) { const { t, ...o } = days()[d] || {}; for (const k in s.got[d]) if (o[k] === s.got[d][k]) { delete o[k]; if (s.was[d][k] != null) o[k] = s.was[d][k]; } if (s.was[d].x) o.x = 1; put(mk('body-', d), d, o); } } // ce qui a changé depuis reste
-function stop(s) { asks.get(s.id)?.abort(); asks.delete(s.id); s.busy = false; if (!s.ids) s.err = 'Analyse arrêtée.'; else if (s.more) crop(s, s.more); keepShots(); render(); }
+function stop(s) { asks.get(s.id)?.abort(); asks.delete(s.id); s.busy = false; if (!s.ids) s.err = 'Analyse arrêtée.'; else if (s.pre != null) crop(s, s.pre); keepShots(); render(); }
 function shut(s) { shots = shots.filter(q => q !== s); keepShots(); render(); }
 function moveShot(s, d, m) { for (const q of kept(s)) { if (mk('', q.d) !== mk('', d)) unlog(q.id); relog({ ...q, d, m }); } Object.assign(s, { d, m }); keepShots(); }
 
@@ -672,10 +687,10 @@ const AIERR = {
 const WEIGHERR = { images_unavailable: 'Les images ne passent pas ici : tape ton poids.', invalid_json: 'Claude n’a pas su lire cette image : réessaie, ou tape ton poids.' };
 function aiError(e) { if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sample = null; if (e?.code === 'images_unavailable') canImg = 0; return AIERR[e?.code] || (sample ? 'Claude ne répond pas pour le moment : vérifie ta connexion, puis réessaie.' : 'Claude n’est pas disponible ici. Le reste de l’app marche sans lui.'); }
 const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('Copie refusée par le navigateur'); } };
-let onto = null; // la carte qui attend une image de plus
+let onto = null; // la carte qui attend une image de plus, ou 'joint' : le message en cours
 const pick = id => { const e = $(id); e.value = ''; e.click(); }; // ouvre l'appareil photo ou la photothèque
 const ACT = {
-  cam() { pick('cam'); }, pics() { onto = null; pick('pics'); }, scale() { pick('scale'); },
+  cam() { pick('cam'); }, pics() { onto = null; pick('pics'); }, clip() { onto = 'joint'; pick('pics'); }, scale() { pick('scale'); },
   undo() { undo?.(); $('toast').className = ''; render(); },
   norest() { restT = null; render(); }, more() { restT = Math.max(restT, Date.now()) + 30000; restAll = Math.max(restAll, restT - Date.now()); tick(); },
   nofood() { food = null; render(); $('f-n')?.focus(); },
@@ -688,7 +703,7 @@ const ACT = {
   shop() { copy(shopList(ctx()).map(q => `${q.n} : ${weight(q.g)}${q.u ? ` (${q.u})` : ''}`).join('\n'), 'Liste copiée'); },
   async wipe() {
     if (!wiping) { wiping = true; render(); toast('Appuie encore une fois pour effacer mesures, repas, séances et profil'); setTimeout(() => { if (wiping) { wiping = false; soft(); } }, 6000); return; }
-    wiping = false; const gone = Object.keys(store).filter(k => k !== 'profile'); coach = note = ''; food = foodDay = restT = pending = at = fix = null; asks.forEach(c => c.abort()); asks.clear(); shots = []; keepShots(); ls.del('dit');
+    wiping = false; const gone = Object.keys(store).filter(k => k !== 'profile'); coach = note = ''; food = foodDay = restT = pending = at = fix = null; asks.forEach(c => c.abort()); asks.clear(); shots = []; keepShots(); ls.del('dit'); tray = []; keepTray();
     (store.profile ??= {}).wipe = { t: Date.now() }; purge(); dirty.add('profile'); persist('profile'); flush(); goTo('jour'); toast('Tout est effacé');
     if (remote) for (const k of gone) try { await remote.doc(k).delete(); } catch {} // en cas d'échec, la prochaine synchronisation recommence
   },
@@ -750,6 +765,8 @@ document.addEventListener('click', e => {
   if (D.dell) { const l = lifts().find(q => q.id === D.dell), k = mk('lift-', l.d), { id, ...v } = l; put(k, id, { del: 1 }); render(); toast('Séance supprimée', () => put(k, id, v)); }
   if (D.delf) { const q = unlog(D.delf); render(); toast('Aliment supprimé', () => relog(q)); }
   if (D.add) { onto = D.add; pick('pics'); }
+  if (D.unclip) { tray.splice(+D.unclip, 1); keepTray(); showTray(); }
+  if (D.edit) { const s = shotOf(D.edit); ls.set('dit', JSON.stringify({ t: Date.now(), s: s.desc })); tray = pics(s).map((u, i) => ({ u, f: raw.get(s)?.[i] })); keepTray(); shots = shots.filter(q => q !== s); keepShots(); goTo('repas/noter', () => { foodDay = s.d === today() ? null : s.d; foodMeal = null; render(true); dictate(); }, true); } // le message revient dans son champ, avec ses images
   if (D.redo) ask(shotOf(D.redo), true);
   if (D.stop) stop(shotOf(D.stop));
   if (D.shut) { const s = shotOf(D.shut); shut(s); if (s.weigh && s.ids && location.hash === '#corps/pesee' && !shots.some(q => q.weigh)) goTo(back()[0]); } // comme « Enregistrer »
@@ -795,7 +812,7 @@ document.addEventListener('change', e => {
   if (D.run) { const { id, run, ...v } = lifts().find(l => l.id === D.run), min = Math.round(C.num(el.value) ?? -1); if (min >= 0 && min <= 180) put(mk('lift-', v.d), id, { ...v, ...(min && { run: { min } }) }); now(); }
   if (D.shm) { const s = shotOf(D.shm); moveShot(s, s.d, +el.value); now(); }
   if (D.shd) { const s = shotOf(D.shd); if (el.value && el.value <= today()) moveShot(s, el.value, s.m); now(); }
-  if (['cam', 'pics', 'scale'].includes(el.id) && el.files[0]) { const s = el.id === 'pics' && shotOf(onto); if (s) join(s, [...el.files]); else snap([...el.files], el.id === 'scale'); }
+  if (['cam', 'pics', 'scale'].includes(el.id) && el.files[0]) { const s = el.id === 'pics' && shotOf(onto); if (s) join(s, [...el.files]); else if (el.id === 'pics' && onto === 'joint') clip([...el.files]); else snap([...el.files], el.id === 'scale'); }
   if (el.id === 'file' && el.files[0]) importFile(el.files[0]);
 });
 document.addEventListener('submit', async e => {
@@ -839,9 +856,9 @@ document.addEventListener('submit', async e => {
     else { const o = Imports.parseQuick(s, today(), C.iso(new Date())); ok = Object.keys(o).length; addDays(o, true); }
     if (!ok) return toast('Texte non reconnu : suis le format de l’exemple'); e.target.reset(); render(); toast(s[0] === '{' ? 'Sauvegarde restaurée' : 'Données importées');
   }
-  if (f === 'fai') { const t = v('ai-t'); if (t.trim()) { ls.del('dit'); e.target.reset(); } tell(t); }
+  if (f === 'fai') { const t = v('ai-t'); if (clipping) return; if (t.trim()) { ls.del('dit'); e.target.reset(); } tell(t, tray); }
   const s = e.target.dataset.shot && shotOf(e.target.dataset.shot);
-  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Dis ou écris ce qui change'); if (!s.ids && s.photo && !s.weigh) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (pics(s).length && canImg || s.desc || t) ask(s, true); else toast(s.weigh ? 'Renvoie la capture' : 'Dis ou écris ce que tu as mangé'); }
+  if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && s.ids) return toast('Dis ou écris ce qui change'); if (!s.ids && !spoken(s) && !s.weigh) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (pics(s).length && canImg || s.desc || t) ask(s, true); else toast(s.weigh ? 'Renvoie la capture' : 'Dis ou écris ce que tu as mangé'); }
 });
 function turned() { // d'une page à son onglet : le jour choisi reste, et on retrouve sa place
   page = location.hash; const old = was, then = after; was = route(); after = food = foodMeal = fix = weighDay = null; if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
