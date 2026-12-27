@@ -121,6 +121,12 @@ const Core = (() => {
     }
     return seen && sum / all;
   }
+  // Une semaine ou un mois de repas, jour par jour. on : le jour compte dans la moyenne. Ni aujourd'hui, pas fini, ni un jour à peine noté : un seul café ferait croire à un jeûne
+  function review(intake, from, to, today, kcal) {
+    const days = []; for (let d = from; d <= to; d = addDays(d, 1)) { const q = intake[d] || {}; days.push({ d, kcal: q.kcal || 0, p: q.p || 0, alcool: q.alcool || 0, on: d < today && (q.n > 2 || q.kcal >= kcal * .6) }); }
+    const l = days.filter(q => q.on), wet = days.filter(q => q.alcool);
+    return { days, n: l.length, kcal: mean(l.map(q => q.kcal)), p: mean(l.map(q => q.p)), alcool: wet.reduce((s, q) => s + q.alcool, 0), wet: wet.length };
+  }
   // intake : { jour: { kcal, n : nombre de repas notés } }
   function targets(p, st, intake, today) {
     const w = st.w; if (!w || !p.height || !p.age) return null;
@@ -544,6 +550,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, daysIn, menu, shopping, plateAsk, sayAsk, CUP, plateRead, salvage, spoke, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, review, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, daysIn, menu, shopping, plateAsk, sayAsk, CUP, plateRead, salvage, spoke, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -391,3 +391,9 @@ test('la journée finit à 4 h du matin', () => {
   A.deepEqual([0, .7, 3.99, 4, 7, 11.49, 11.5, 15, 18, 23.9].map(C.mealAt), [3, 3, 3, 0, 0, 0, 1, 2, 3, 3]); // le petit-déjeuner va jusqu'à 11 h 30
 });
 
+test('semaine et mois : la moyenne laisse de côté aujourd’hui et les jours à peine notés', () => {
+  const eat = { '2026-12-20': { kcal: 2000, p: 150, n: 3 }, '2026-12-21': { kcal: 1500, p: 100, n: 2, alcool: 300 }, '2026-12-22': { kcal: 90, p: 1, n: 1 }, '2026-12-23': { kcal: 900, p: 60, n: 3, alcool: 100 }, '2026-12-24': { kcal: 3000, p: 200, n: 4 } };
+  const r = C.review(eat, '2026-12-18', '2026-12-26', '2026-12-24', 2200); A.equal(r.days.length, 9); A.deepEqual(r.days.filter(q => q.on).map(q => q.d), ['2026-12-20', '2026-12-21', '2026-12-23']);
+  A.equal(r.n, 3); near(r.kcal, 4400 / 3, 1e-9); near(r.p, 310 / 3, 1e-9); A.equal(r.alcool, 400); A.equal(r.wet, 2);
+  const none = C.review({}, '2026-12-18', '2026-12-24', '2026-12-24', 2200); A.equal(none.n, 0); A.equal(none.alcool, 0); A.equal(none.days.length, 7);
+});
