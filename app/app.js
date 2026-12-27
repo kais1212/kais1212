@@ -883,7 +883,7 @@ function turned() { // d'une page à son onglet : le jour choisi reste, et on re
   page = location.hash; const old = was, then = after; was = route(); after = food = foodMeal = fix = weighDay = null; if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
   if (!calm.matches) [...main.children].forEach((e, i) => e.id !== 'rest' && e.animate?.({ opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, { duration: 260, delay: i * 40, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)' }));
 }
-// « Repas » se change de jour au doigt : vers la gauche la veille, vers la droite le jour d'après, jamais plus loin qu'aujourd'hui. La page suit le doigt, puis l'autre jour arrive en face
+// « Repas » se change de jour au doigt : de gauche à droite la veille, de droite à gauche le jour d'après, jamais plus loin qu'aujourd'hui. La page suit le doigt, puis l'autre jour arrive en face
 let glide = null; const slide = (from, o) => { glide?.cancel(); main.style.transform = ''; glide = calm.matches ? null : main.animate?.({ transform: [`translateX(${from}px)`, 'none'], opacity: [o, 1] }, { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); };
 document.addEventListener('touchstart', e => { // tout l'écran : pendant que le jour arrive, une partie est encore vide, et un deuxième geste peut en partir
   const el = e.target, { clientX: x0, clientY: y0 } = e.touches[0], t0 = e.timeStamp; let dx = 0, by = 0, on = false; if (e.touches.length > 1 || !$('fday') || el.matches(FIELD) && el === document.activeElement || el.closest('nav,#toast')) return; // dans un champ en cours de saisie, le doigt déplace le curseur
@@ -891,11 +891,11 @@ document.addEventListener('touchstart', e => { // tout l'écran : pendant que le
   const move = e => {
     const q = e.touches[0], dy = q.clientY - y0; dx = q.clientX - x0; if (e.touches.length > 1) return end(e); // deux doigts : un zoom
     if (!on) { if (Math.hypot(dx, dy) < 10) return; if (Math.abs(dx) < Math.abs(dy) * 1.5) return all('removeEventListener'); on = true; glide?.cancel(); } // plutôt vers le haut ou le bas : la page défile, comme d'habitude
-    if (e.cancelable) e.preventDefault(); by = dx * (dx > 0 && !foodDay ? .15 : .6); if (!calm.matches) main.style.transform = `translateX(${by}px)`;
+    if (e.cancelable) e.preventDefault(); by = dx * (dx < 0 && !foodDay ? .15 : .6); if (!calm.matches) main.style.transform = `translateX(${by}px)`;
   };
   const end = e => {
     all('removeEventListener'); if (!on) return; if (e.cancelable) e.preventDefault(); // le bouton sous le doigt n'est pas touché
-    const far = Math.abs(dx), d = C.addDays(fday(), dx < 0 ? -1 : 1); if (e.type !== 'touchend' || d > today() || far < 60 && !(far > 25 && far / (e.timeStamp - t0) > .4)) return slide(by, 1);
+    const far = Math.abs(dx), d = C.addDays(fday(), dx > 0 ? -1 : 1); if (e.type !== 'touchend' || d > today() || far < 60 && !(far > 25 && far / (e.timeStamp - t0) > .4)) return slide(by, 1);
     if (document.activeElement?.matches(FIELD)) document.activeElement.blur(); const kept = typed('form input'); foodDay = d === today() ? null : d; render(true); refill(kept); slide(Math.sign(-dx) * innerWidth * .4, 0);
   };
   all('addEventListener');
