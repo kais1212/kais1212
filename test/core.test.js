@@ -123,10 +123,20 @@ test('programme : volume, durée et matériel pour une semaine de 3, 4 et 5 séa
     for (const m of ['Pectoraux', 'Dos', 'Quadriceps', 'Ischios et fessiers', 'Épaules']) A.ok(g.volume[m] >= 9 && g.volume[m] <= 20, `${freq} ${equip} ${goal} ${m} ${g.volume[m]}`);
   }
 });
+test('un dessin juste pour chaque exercice, ou aucun : ni nom inconnu, ni fichier manquant, en trop ou trop lourd', () => {
+  const fs = require('node:fs'), dir = require('node:path').join(__dirname, '../app/img/'), all = new Set(Object.values(C.SLOT).flatMap(s => s[5].map(a => a[0]))), files = fs.readdirSync(dir).filter(f => f.endsWith('.webp'));
+  A.deepEqual([...all].filter(n => !C.PIC[n]).sort(), ['Curl avec sac à dos', 'Développé incliné machine', 'Extensions Y au sol', 'Leg curl glissé au sol', 'Leg curl haltère', 'Mollets à la presse', 'Pull-over machine', 'Rowing inversé pieds surélevés', 'Rowing inversé sous table', 'Sissy squat assisté', 'Tirage glissé au sol', 'Tirage serviette isométrique']); // aucun dessin ne montre exactement ceux-là
+  A.deepEqual(Object.keys(C.PIC).filter(n => !all.has(n)), ['Tapis']); A.deepEqual(files.sort(), [...new Set(Object.values(C.PIC))].map(f => f + '.webp').sort());
+  for (const f of files) { const b = fs.readFileSync(dir + f), w = b.readUInt16LE(26) & 16383, h = b.readUInt16LE(28) & 16383; A.equal(b.toString('latin1', 8, 16), 'WEBPVP8 ', f); A.ok(b.length < 45e3, `${f} : ${b.length}`); A.ok(w % 2 === 0 && w >= 350 && w <= 1100 && h >= 270 && h <= 400, `${f} : ${w} × ${h}`); } // deux moitiés égales : départ, puis fin
+  for (const s of C.program({ ...P, freq: 5, swaps: { isc: 'Hip thrust machine' } }, 'seche', T).sessions) for (const e of s.ex) A.ok(C.PIC[e.name], `${s.name} : ${e.name}`);
+  const gym = Object.values(C.SLOT).flatMap(s => s[5].filter(a => a[1].includes('s') && a[2] !== 'c').map(a => a[0])); A.deepEqual(gym.filter(n => !C.HOW[n]), []); A.deepEqual(Object.keys(C.HOW).filter(n => !all.has(n)), []); for (const n in C.HOW) A.ok(C.HOW[n].length <= 48, n); // le banc, la prise ou les pieds, en une ligne
+});
 test('programme : chaque jour porte bien son nom, sans gros exercice en double dans la semaine', () => {
   const of = { Push: /^(Pectoraux|Épaules|Triceps)$/, Pull: /^(Dos|Biceps|Épaules|Abdominaux)$/, Legs: /^(Quadriceps|Ischios et fessiers|Mollets)$/, Haut: /^(Pectoraux|Dos|Épaules|Biceps|Triceps)$/, Bas: /^(Quadriceps|Ischios et fessiers|Mollets|Abdominaux)$/ }, g = C.program(P, 'seche', T), big = g.sessions.flatMap(s => s.ex.filter(e => e.rest >= 120).map(e => e.name));
   for (const s of g.sessions) for (const e of s.ex) A.match(e.g, of[s.name], s.name + ' : ' + e.name); A.equal(new Set(big).size, big.length, big.join(', '));
   A.deepEqual(C.program(P, 'seche', '2026-12-08', [1, 2, 3, 4].map(i => ({ d: '2026-12-0' + i }))).sessions.map(s => s.ex[0].sets), [3, 3, 4, 3, 3]); // en sèche, le seul jour de jambes garde ses séries
+  for (const equip of ['salle', 'halteres', 'corps']) for (const s of C.program({ ...P, equip, swaps: { isc: 'Hip thrust machine' } }, 'seche', T).sessions) { const l = s.ex.map(e => e.g); A.ok(l.every((m, i) => m === l[i - 1] || !l.slice(0, i).includes(m)), `${equip} ${s.name} : ${l}`); } // un muscle fini, on n'y revient pas
+  A.deepEqual(g.sessions.map(s => s.ex.map(e => e.id).join(' ')), ['dvh dvi ecp epv epl tri tr2', 'tra tih plo epa bic bi2 abd', 'squ prs leg rdl isc mol', 'dvm ecp row tiv epl bic tri', 'hac leg fes isc mol abd']); A.deepEqual(g.sessions.map(s => s.ex.filter(e => e.warm).map(e => e.id).join(' ')), ['dvh dvi', 'tra tih', 'squ rdl', 'dvm row', 'hac fes']); // l'échauffement suit les gros exercices, où qu'ils soient
   for (const goal of ['seche', 'maintien']) for (const n of [0, 4, 8, 12]) for (const s of C.program(P, goal, '2026-12-20', Array.from({ length: n }, (_, i) => ({ d: C.addDays(P.start, i) }))).sessions) A.ok(s.min >= 65 && s.min <= 80, `${goal} ${n} ${s.name} ${s.min} min`); // tapis compris
 });
 test('prochaine séance : Push, Pull, Legs, Haut le quatrième jour, et la semaine suivante repart à Push', () => {
@@ -153,7 +163,7 @@ test('programme : adapté à l’ancienneté et au choix d’exercice', () => {
   A.equal(pick('Hack squat'), 'Hack squat'); A.equal(pick(1), 'Hack squat'); A.equal(pick('Inconnu'), 'Squat barre');
   A.equal(C.program({ ...P, equip: 'corps', swaps: { squ: 'Hack squat' } }, 'maintien', T).sessions[2].ex[0].name, 'Squat bulgare'); // pas de machine à la maison
   // Les jambes se remplacent aussi par un autre muscle : ses séries, ses répétitions et son repos sont ceux du nouvel exercice, jamais deux fois dans la séance
-  const legs = (swaps, equip = 'salle') => C.program({ ...P, equip, swaps }, 'seche', T), hip = 'Hip thrust machine', [a, b] = [legs({}), legs({ leg: hip })], q = b.sessions[2].ex[4];
+  const legs = (swaps, equip = 'salle') => C.program({ ...P, equip, swaps }, 'seche', T), hip = 'Hip thrust machine', [a, b] = [legs({}), legs({ leg: hip })], q = b.sessions[2].ex.find(e => e.id === 'leg');
   const names = (i, swaps) => legs(swaps).sessions[i].ex.map(e => e.name), curl = 'Leg curl assis', bas = names(4, { isc: hip }); A.deepEqual([names(2, {}).includes(curl), names(2, { isc: hip }).includes(curl), bas.includes(curl), bas.includes('Leg curl allongé'), new Set(bas).size], [true, false, false, true, bas.length]); // écarté pour le hip thrust, il ne revient pas dans « Bas », où le hip thrust est déjà pris
   A.equal(names(2, {}).at(-1), 'Mollets assis machine');
   A.deepEqual([q.id, q.name, q.g, q.lo, q.hi, q.rest, q.kind], ['leg', hip, 'Ischios et fessiers', 8, 12, 120, 'm']); A.equal(b.volume['Ischios et fessiers'] - a.volume['Ischios et fessiers'], q.sets); A.equal(a.volume.Quadriceps - b.volume.Quadriceps, q.sets);

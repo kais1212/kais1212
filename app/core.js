@@ -156,7 +156,7 @@ const Core = (() => {
     row: ['Dos', 'Biceps', 8, 12, 120, [['Rowing machine buste appuyé', 's', 'm'], ['Rowing T-bar', 's', 'm'], ['Rowing deux haltères', 'sh', 'd'], ['Rowing inversé pieds surélevés', 'hc', 'c']]],
     plo: ['Dos', '', 10, 15, 75, [['Pull-over poulie', 's', 'm'], ['Pull-over machine', 's', 'm'], ['Tirage glissé au sol', 'hc', 'c']]],
     epv: ['Épaules', 'Triceps', 6, 10, 120, [['Développé militaire haltères', 'sh', 'd'], ['Développé militaire barre', 's', 'b'], ['Développé épaules machine', 's', 'm'], ['Pompes pike', 'hc', 'c']]],
-    epl: ['Épaules', '', 12, 20, 60, [['Élévations latérales haltères', 'sh', 'd'], ['Élévations latérales poulie', 's', 'm'], ['Pompes pike tempo lent', 'c', 'c']]],
+    epl: ['Épaules', '', 12, 20, 60, [['Élévations latérales assis', 'sh', 'd'], ['Élévations latérales debout', 'sh', 'd'], ['Élévations latérales poulie', 's', 'm'], ['Pompes pike tempo lent', 'c', 'c']]],
     epa: ['Épaules', '', 12, 20, 60, [['Face pull', 's', 'm'], ['Pec deck inversé', 's', 'm'], ['Oiseau haltères', 'sh', 'd'], ['Extensions Y au sol', 'c', 'c']]],
     bic: ['Biceps', '', 8, 14, 75, [['Curl incliné haltères', 'sh', 'd'], ['Curl barre EZ', 's', 'm'], ['Curl poulie', 's', 'm'], ['Tractions supination', 'c', 'c']]],
     bi2: ['Biceps', '', 10, 15, 60, [['Curl marteau', 'sh', 'd'], ['Curl pupitre machine', 's', 'm'], ['Curl concentré', 'sh', 'd'], ['Curl avec sac à dos', 'c', 'c']]],
@@ -174,7 +174,9 @@ const Core = (() => {
   };
   // Sa répartition : Push, Pull, Legs, Haut le quatrième jour de la semaine, et Bas s'il y en a un cinquième.
   // Les gros exercices de Haut et de Bas ne sont pas ceux des trois premiers jours : chacun progresse sans la fatigue de l'autre
+  // Écrits ici par importance : les premiers ont leur échauffement et une série de plus. Faits muscle par muscle (tidy) : on ne revient jamais à un muscle déjà fini
   const SPLIT = [['Push', 'dvh dvi epv ecp epl tri tr2'], ['Pull', 'tra tih plo epa bic bi2 abd'], ['Legs', 'squ rdl prs isc leg mol'], ['Haut', 'dvm row tiv ecp epl bic tri'], ['Bas', 'hac fes isc leg mol abd']];
+  const tidy = l => { const turn = id => l.findIndex(k => SLOT[k][0] === SLOT[id][0]); return [...l].sort((a, b) => turn(a) - turn(b)); };
   const low = g => ['Quadriceps', 'Ischios et fessiers', 'Mollets'].includes(g); // bas du corps
   const PHASE = [['Départ', 3], ['Volume', 2], ['Volume', 2], ['Intensité', 1], ['Décharge', 4]], PAUSE = 14, RUN = 10; // RUN : minutes de tapis à la fin de chaque séance
 
@@ -200,7 +202,7 @@ const Core = (() => {
   function program(p, goal, today, lifts = [], light = false) {
     const c = cycle(p, lifts, today), [phase, reserve] = PHASE[c.week], deload = c.week === 4, y = p.years ?? 3, level = y < 1 ? 0 : y < 5 ? 1 : 2, eq = { salle: 's', halteres: 'h', corps: 'c' }[p.equip];
     const usual = SPLIT.slice(0, p.freq); // une semaine habituelle
-    const count = (name, i, w) => { // séries d'un exercice selon sa place dans la séance et la semaine du cycle. Legs, seul jour de jambes, garde ses séries en sèche
+    const count = (name, i, w) => { // séries d'un exercice selon son importance dans la séance et la semaine du cycle. Legs, seul jour de jambes, garde ses séries en sèche
       if (w === 4) return 2;
       const main = i < (level > 1 ? 3 : 2);
       return (main ? 4 : 3) - (level ? 0 : 1) - (main && level && (w === 0 || goal === 'seche' && name !== 'Legs') ? 1 : 0) + (main && w === 3 && goal === 'masse' ? 1 : 0);
@@ -208,15 +210,15 @@ const Core = (() => {
     const weeks = PHASE.map(([n, r], w) => ({ n, rir: r, sets: usual.reduce((s, q) => s + q[1].split(' ').reduce((t, _, i) => t + count(q[0], i, w), 0), 0) }));
     const sessions = SPLIT.map(([name, ids]) => {
       // more : pour les jambes, ce qu'il peut faire d'un autre muscle, pris dans les places que la séance n'a pas. Un hip thrust mis au lieu du leg extension garde ses muscles, ses répétitions et son repos
-      const here = ids.split(' '), can = a => a[1].includes(eq), names = new Set(here.flatMap(id => SLOT[id][5].map(a => a[0]))), other = {}, taken = new Set();
+      const list = ids.split(' '), here = tidy(list), can = a => a[1].includes(eq), names = new Set(here.flatMap(id => SLOT[id][5].map(a => a[0]))), other = {}, taken = new Set();
       for (const k in SLOT) if (!here.includes(k) && low(SLOT[k][0])) for (const a of SLOT[k][5]) if (can(a) && !names.has(a[0])) other[a[0]] ??= [k, a];
-      const ex = here.map((id, i) => {
-        const alts = SLOT[id][5].filter(can), want = p.swaps?.[id], legs = low(SLOT[id][0]), far = legs && !taken.has(want) && other[want]; if (far) taken.add(want);
+      const ex = here.map(id => {
+        const i = list.indexOf(id), alts = SLOT[id][5].filter(can), want = p.swaps?.[id], legs = low(SLOT[id][0]), far = legs && !taken.has(want) && other[want]; if (far) taken.add(want);
         const [g, help, lo, hi, rest] = SLOT[far ? far[0] : id], more = legs ? Object.keys(other).filter(q => !here.some(k => k !== id && p.swaps?.[k] === q)) : [];
         const out = names.has(want) && !SLOT[id][5].some(a => a[0] === want); // son remplaçant est déjà à une autre place de cette séance : le suivant de la liste, pas celui qu'il a écarté
         const a = far?.[1] || alts.find(q => q[0] === want) || alts[(Number.isInteger(want) ? want : +out) % alts.length], n = count(name, i, c.week), sets = light ? Math.max(2, n - 1) : n;
         const rir = deload ? 4 : Math.max(1, reserve - (rest <= 75 ? 1 : 0) + (level ? 0 : 1));
-        return { id, name: a[0], kind: a[2], alts: alts.map(q => q[0]), more, g, help, sets, lo, hi, rest, rir };
+        return { id, name: a[0], kind: a[2], alts: alts.map(q => q[0]), more, g, help, sets, lo, hi, rest, rir, warm: i < 2 };
       });
       return { name, ex, min: round((480 + ex.reduce((s, e) => s + e.sets * (e.rest + 40) + 60, 0)) / 60 + RUN, 5) };
     });
@@ -226,6 +228,38 @@ const Core = (() => {
   }
 
   const KIND = {}; for (const id in SLOT) for (const a of SLOT[id][5]) KIND[a[0]] = a[2]; // type de chaque exercice, d'après son nom
+
+  // Le dessin de chaque exercice, dans img/ (d'où ils viennent : README). Sans dessin vraiment juste, l'exercice n'est pas ici et garde son icône : jamais l'image d'une autre machine
+  const PIC = {
+    'Développé couché barre': 'bench-press', 'Développé couché haltères': 'db-bench-press', 'Développé couché machine': 'chest-press-machine', 'Pompes lestées ou pieds surélevés': 'decline-push-up', 'Développé incliné haltères': 'incline-db-press', 'Développé incliné barre': 'incline-bench-press', 'Pompes déclinées': 'decline-push-up',
+    'Écarté poulie': 'cable-fly', 'Pec deck': 'pec-deck', 'Écarté haltères': 'db-fly', 'Pompes prise large': 'wide-grip-push-ups',
+    'Tractions (lestées si possible)': 'weighted-pull-up', 'Tirage vertical': 'lat-pulldown', 'Pull-over haltère': 'db-pullover', 'Tirage vertical prise serrée': 'v-bar-lat-pulldown', 'Pull-over poulie': 'straight-arm-pulldown', 'Tractions prise neutre': 'neutral-grip-pull-ups',
+    'Rowing haltères buste appuyé': 'chest-supported-db-row', 'Rowing poulie assis': 'seated-cable-row', 'Rowing barre': 'barbell-row', 'Rowing haltère un bras': 'single-arm-db-row', 'Rowing machine buste appuyé': 'chest-supported-machine-row', 'Rowing T-bar': 't-bar-row', 'Rowing deux haltères': 'bent-over-db-row',
+    'Développé militaire haltères': 'seated-db-press', 'Développé militaire barre': 'ohp', 'Développé épaules machine': 'machine-shoulder-press', 'Pompes pike': 'pike-push-ups', 'Pompes pike tempo lent': 'pike-push-ups',
+    'Élévations latérales assis': 'seated-dumbbell-lateral-raise', 'Élévations latérales debout': 'lateral-raise', 'Élévations latérales poulie': 'cable-lateral-raise', 'Face pull': 'face-pull', 'Pec deck inversé': 'machine-reverse-fly', 'Oiseau haltères': 'dumbbell-reverse-fly',
+    'Curl incliné haltères': 'incline-db-curl', 'Curl barre EZ': 'ez-bar-curl', 'Curl poulie': 'cable-curl', 'Tractions supination': 'chin-ups', 'Curl marteau': 'hammer-curl', 'Curl pupitre machine': 'machine-preacher-curl', 'Curl concentré': 'concentration-curl',
+    'Extension triceps poulie': 'tricep-pushdown', 'Dips': 'dips', 'Barre au front EZ': 'ez-bar-lying-tricep-extension', 'Extension allongé haltères': 'db-skull-crusher', 'Extension poulie au-dessus de la tête': 'cable-overhead-tricep-extension', 'Extension nuque haltère': 'seated-dumbbell-tricep-extension', 'Pompes serrées': 'close-grip-push-ups',
+    'Squat barre': 'squat', 'Hack squat': 'hack-squat', 'Goblet squat': 'db-goblet-squat', 'Squat bulgare': 'bulgarian-split-squat', 'Squat bulgare haltères': 'bulgarian-split-squat', 'Presse à cuisses': 'leg-press', 'Fentes marchées': 'walking-lunge', 'Leg extension': 'leg-extension', 'Fentes arrière haltères': 'reverse-lunge',
+    'Soulevé de terre roumain barre': 'romanian-deadlift', 'Soulevé de terre roumain haltères': 'dumbbell-romanian-deadlift', 'Soulevé de terre une jambe': 'single-leg-romanian-deadlift', 'Hip thrust barre': 'hip-thrust', 'Hip thrust machine': 'plate-loaded-glute-drive', 'Hip thrust haltère': 'dumbbell-hip-thrust', 'Pont fessier une jambe': 'single-leg-glute-bridge',
+    'Leg curl assis': 'seated-leg-curl', 'Leg curl allongé': 'leg-curl', 'Mollets assis machine': 'seated-calf-raise', 'Mollets debout machine': 'machine-calf-raise', 'Mollets haltère': 'dumbbell-calf-raise', 'Mollets une jambe': 'single-leg-calf-raise',
+    'Crunch poulie': 'cable-crunch', 'Relevés de jambes': 'hanging-leg-raise', 'Roulette': 'ab-wheel-rollout', 'Tapis': 'tapis'
+  };
+
+  // Comment se placer, sous le dessin, avant la première série : le banc, la prise ou les pieds. Une ligne, pas plus. Élévations assis et rowing : ses réglages à lui
+  const HOW = {
+    'Développé couché barre': 'Mains un peu plus larges que les épaules', 'Développé couché haltères': 'Banc à plat, paumes vers les pieds', 'Développé couché machine': 'Poignées à hauteur de poitrine', 'Développé incliné haltères': 'Banc à 30°, paumes vers l’avant', 'Développé incliné barre': 'Banc à 30°, mains plus larges que les épaules', 'Développé incliné machine': 'Poignées en haut de la poitrine',
+    'Écarté poulie': 'Poulies en haut, coudes un peu pliés', 'Pec deck': 'Poignées à hauteur de poitrine, dos collé', 'Écarté haltères': 'Banc à plat, paumes face à face',
+    'Tractions (lestées si possible)': 'Mains un peu plus larges que les épaules', 'Tirage vertical': 'Prise large, cuisses calées', 'Pull-over haltère': 'Banc à plat, bras presque tendus', 'Tirage vertical prise serrée': 'Poignée en V, cuisses calées', 'Pull-over poulie': 'Poulie en haut, bras presque tendus', 'Pull-over machine': 'Coudes sur les appuis, dos collé', 'Tractions prise neutre': 'Paumes face à face',
+    'Rowing haltères buste appuyé': 'Banc à 45°, paumes face à face', 'Rowing poulie assis': 'Poignée en V, dos droit', 'Rowing barre': 'Buste penché, dos plat', 'Rowing haltère un bras': 'Une main sur le banc, dos plat', 'Rowing machine buste appuyé': 'Prise serrée, poitrine contre l’appui', 'Rowing T-bar': 'Prise serrée, dos plat', 'Rowing deux haltères': 'Buste penché, dos plat',
+    'Développé militaire haltères': 'Banc à 80°, paumes vers l’avant', 'Développé militaire barre': 'Mains un peu plus larges que les épaules', 'Développé épaules machine': 'Poignées à hauteur d’épaules, dos collé',
+    'Élévations latérales assis': 'Banc à 90°, dos calé, paumes vers le corps', 'Élévations latérales debout': 'Paumes vers le corps, sans élan', 'Élévations latérales poulie': 'Poulie en bas, un bras à la fois', 'Face pull': 'Corde, poulie plus haute que le visage', 'Pec deck inversé': 'Poitrine contre le dossier', 'Oiseau haltères': 'Buste penché, coudes un peu pliés',
+    'Curl incliné haltères': 'Banc à 60°, paumes vers l’avant', 'Curl barre EZ': 'Mains largeur d’épaules, coudes fixes', 'Curl poulie': 'Poulie en bas, coudes fixes', 'Curl marteau': 'Paumes face à face, coudes fixes', 'Curl pupitre machine': 'Bras à plat sur le pupitre', 'Curl concentré': 'Coude contre l’intérieur de la cuisse',
+    'Extension triceps poulie': 'Corde ou barre, coudes collés au corps', 'Dips': 'Buste droit, coudes serrés', 'Barre au front EZ': 'Banc à plat, coudes fixes', 'Extension allongé haltères': 'Banc à plat, paumes face à face', 'Extension poulie au-dessus de la tête': 'Corde, poulie en bas, dos à la machine', 'Extension nuque haltère': 'Assis, coudes près de la tête',
+    'Squat barre': 'Pieds largeur d’épaules, barre sur les trapèzes', 'Hack squat': 'Pieds largeur d’épaules, dos collé', 'Goblet squat': 'Haltère contre la poitrine', 'Squat bulgare': 'Pied arrière sur le banc', 'Squat bulgare haltères': 'Pied arrière sur le banc', 'Presse à cuisses': 'Pieds largeur d’épaules, milieu du plateau', 'Fentes marchées': 'Grand pas, genou près du sol', 'Leg extension': 'Boudin juste au-dessus des pieds, dos collé', 'Fentes arrière haltères': 'Grand pas, genou près du sol',
+    'Soulevé de terre roumain barre': 'Barre contre les jambes, dos plat', 'Soulevé de terre roumain haltères': 'Haltères contre les jambes, dos plat', 'Hip thrust barre': 'Haut du dos sur le banc, coussin sur la barre', 'Hip thrust machine': 'Dos collé, pieds largeur du bassin', 'Hip thrust haltère': 'Haut du dos sur le banc',
+    'Leg curl assis': 'Boudin juste au-dessus des talons', 'Leg curl allongé': 'Boudin juste au-dessus des talons', 'Mollets assis machine': 'Avant des pieds sur l’appui, talons bien bas', 'Mollets debout machine': 'Avant des pieds sur l’appui, talons bien bas', 'Mollets à la presse': 'Avant des pieds en bas du plateau', 'Mollets haltère': 'Avant du pied sur une marche',
+    'Crunch poulie': 'À genoux, corde contre la tête', 'Relevés de jambes': 'Suspendu, sans élan', 'Roulette': 'À genoux, ventre serré'
+  };
 
   /* ---------- Progression ---------- */
   const e1rm = s => s.kg * (1 + s.reps / 30);
@@ -440,6 +474,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -68,7 +68,8 @@ async function flush() { // une écriture à la fois, seulement ce qui a changé
 const all = pre => once(pre, () => { const o = {}; for (const k in store) if (k.startsWith(pre)) for (const id in store[k]) if (!store[k][id].del) o[id] = store[k][id]; return o; });
 const profile = () => store.profile?.me, setProfile = v => put('profile', 'me', { ...profile(), ...v });
 const ui = id => { const v = store.ui?.[id]; return v && !v.del ? v : null; }, setUi = (id, v, typing) => put('ui', id, v, typing), drop = id => ui(id) && put('ui', id, { del: 1 });
-const days = () => all('body-'), meals = () => all('food-'), lifts = () => once('lifts', () => Object.entries(all('lift-')).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.d === a.d ? b.at - a.at : b.d > a.d ? 1 : -1));
+const WAS = { 'Élévations latérales haltères': 'Élévations latérales assis' }; // un exercice renommé garde ses séries et ses charges
+const days = () => all('body-'), meals = () => all('food-'), lifts = () => once('lifts', () => Object.entries(all('lift-')).map(([id, v]) => ({ id, ...v, ex: (v.ex || []).map(e => WAS[e.n] ? { ...e, n: WAS[e.n] } : e) })).sort((a, b) => b.d === a.d ? b.at - a.at : b.d > a.d ? 1 : -1));
 const mk = (p, d) => p + d.slice(0, 7);
 const mealsOf = d => Object.entries(store[mk('food-', d)] || {}).filter(([, m]) => m.d === d && !m.del).map(([id, m]) => ({ id, ...m })).sort((a, b) => a.at - b.at);
 const slotOf = m => { if (m.m != null) return m.m; const h = new Date(m.at); return C.mealAt(h.getHours() + h.getMinutes() / 60); };
@@ -148,6 +149,12 @@ function tool(e, kg) { // ce qu'on a en main, à la charge affichée
   return '';
 }
 const BELT = `<svg class="art" viewBox="0 -16 260 146" aria-hidden="true"><ellipse cx="130" cy="122" rx="112" ry="4.5" fill="var(--shade)"/><path d="M196 102l14-72h-34" fill="none" stroke="var(--steel)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>${roll(24, 98, 192, 20, 9, '#5b4852')}<path d="M36 98h164" stroke="var(--steel)" stroke-width="5" stroke-linecap="round"/>${roll(192, 18, 36, 20, 7, '#e2434f')}</svg>`;
+// Le dessin d'un exercice : départ et fin du mouvement côte à côte dans la même image. En petit, on n'en montre que la fin. Introuvable, ou réseau coupé : l'icône ou l'objet dessiné reprend sa place
+const lost = new Set(), warm = {}, src = n => C.PIC[n] && !lost.has(C.PIC[n]) ? `img/${C.PIC[n]}.webp` : '';
+const pic = (n, k, ok, lazy) => src(n) ? `<i class="pic"><img src="${src(n)}" alt="" decoding="sync"${lazy ? ' loading="lazy"' : ''}>${ok ? svg(I.ok) : ''}</i>` : kind(ok ? I.ok : I[k]);
+const view = (n, k, art) => { const gear = art ? `<div class="gear" id="gear">${art}</div>` : '', im = src(n) && `<img class="view" src="${src(n)}" alt="Départ et fin du mouvement" decoding="sync">`; return !im ? gear : k === 'b' ? `<div class="load">${gear}${im}</div>` : im; }; // à la barre, les disques à mettre dépassent du dessin
+const preload = l => l.forEach(n => { const s = src(n); if (s && !warm[s]) (warm[s] = new Image()).src = s; }); // ceux de la séance sont chargés d'avance : rien à attendre entre deux exercices
+let hunt; document.addEventListener('error', e => { const f = e.target.src?.match(/img\/([\w-]+)\.webp$/)?.[1]; if (f) { lost.add(f); clearTimeout(hunt); hunt = setTimeout(soft, 200); } }, true); addEventListener('online', () => lost.clear());
 const arc = (id, k, r, w, x, y) => { const n = (Math.min(1, k) * 2 * Math.PI * r).toFixed(1); return `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${w}"/>${k > 0 ? `<circle class="v" data-k="${n}" data-id="${id}" cx="${x}" cy="${y}" r="${r}" fill="none" stroke="url(#ember)" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${n} 999" transform="rotate(-90 ${x} ${y})"/>` : ''}`; };
 const ring = (k, inner) => `<div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true">${arc('ring', k, 43, 13, 50, 50)}</svg><div>${inner}</div></div>`;
 // L'assiette du jour, entre sa fourchette et son couteau : son bord se remplit
@@ -245,28 +252,28 @@ const V = {
 
   seance(x) { // la liste du jour. La séance elle-même se fait un exercice à la fois, dans #seance/go
     const s = x.s, v = x.draft?.v || {}, b = s.ex.find(q => q.kind === 'b'), kg = e => { const n = plan(x, e); return n.kg ? `${fr(n.kg, 2)} kg` : ''; };
-    const row = (id, icon, name, ok, value) => `<button class="line${ok ? ' did' : ''}" data-at="${id}">${kind(ok ? I.ok : icon)}<span>${esc(name)}</span><small>${ok ? 'fait' : value}</small>${svg(I.next)}</button>`;
+    const row = (id, k, name, ok, value) => `<button class="line${ok ? ' did' : ''}" data-at="${id}">${pic(name, k, ok)}<span>${esc(name)}</span><small>${ok ? 'fait' : value}</small>${svg(I.next)}</button>`;
     return `<section class="hero bench"><div class="row between"><h1>${esc(s.name)}</h1><label class="pick">Changer<select id="pick" aria-label="Changer de séance">${opt(Object.fromEntries(x.prog.sessions.map(q => [q.name, q.name])), x.key)}</select></label></div><p>${x.extra ? 'Séance en plus, environ' : 'Environ'} ${s.min} min</p>${barbell(b && plan(x, b).kg)}</section>
       <section><button class="go" data-go="seance/go">${x.draft ? 'Reprendre' : 'Commencer'}</button>
       ${x.draft && x.sd !== x.T ? `<p>Séance commencée le ${dot(nice(x.sd))}</p><button data-a="now">La passer à aujourd’hui</button>` : ''}
-      <div class="rows">${s.ex.map(e => { const n = setsOf(e, v).filter(q => q.ok).length; return row(e.id, I[e.kind], e.name, n >= e.sets, n ? `${n} sur ${e.sets}` : kg(e)); }).join('')}${row('tap', I.tap, 'Tapis', false, walked(v) + ' min')}</div>
+      <div class="rows">${s.ex.map(e => { const n = setsOf(e, v).filter(q => q.ok).length; return row(e.id, e.kind, e.name, n >= e.sets, n ? `${n} sur ${e.sets}` : kg(e)); }).join('')}${row('tap', 'tap', 'Tapis', false, walked(v) + ' min')}</div>
       ${x.draft ? '<button data-at="tap">Terminer la séance</button><button class="txt" data-a="clear">Effacer la saisie</button>' : ''}
       <div class="rows"><label class="line"><span>Petite forme<small>Une série de moins, pas de hausse</small></span><input type="checkbox" id="low"${x.light ? ' checked' : ''}></label>${link('seance/programme', 'Programme')}${link('seance/historique', 'Séances passées')}</div></section>${rest()}`;
   },
   'seance/go'(x) {
-    const s = x.s, v = x.draft?.v || {}, l = s.ex, id = here(x), i = l.findIndex(e => e.id === id), e = l[i];
+    const s = x.s, v = x.draft?.v || {}, l = s.ex, id = here(x), i = l.findIndex(e => e.id === id), e = l[i]; preload([...l.map(e => e.name), 'Tapis']);
     const top = `<header><div class="bar0"><a class="back" href="#seance" aria-label="Quitter, sans rien perdre">${svg(I.back)}</a><div class="steps" aria-hidden="true">${[...l.map(e => [e.id, ended(e, v)]), ['tap']].map(([k, ok]) => `<i class="${k === id ? 'on' : ok ? 'ok' : ''}"></i>`).join('')}</div><small>${e ? `${i + 1} sur ${l.length}` : 'Fin'}</small></div>`;
     if (!e) { // la fin : les minutes de tapis, 0 s'il n'en fait pas, et un toucher pour enregistrer
       const todo = l.filter(e => !ended(e, v));
-      return `${top}<h1>Tapis</h1><p>Combien de minutes ?</p></header><section id="ex-tap"><div class="gear">${BELT}</div>
+      return `${top}<h1>Tapis</h1><p>Combien de minutes ?</p></header><section id="ex-tap">${view('Tapis', 'tap', BELT)}
         <div class="act">${stepper('reps-tap', 'tap', 'reps', v.tap?.reps, C.RUN, 5, 'minutes', 'Minutes de tapis')}<button class="go" data-a="savelift">Terminer la séance</button></div>
         ${todo.length ? `<div class="rows"><button class="line" data-a="back"><span>${todo.length > 1 ? `${todo.length} exercices pas finis` : `Pas fini : ${esc(todo[0].name)}`}</span>${svg(I.next)}</button></div>` : ''}
         <label class="pick">Séance du ${nice(x.sd)}<input type="date" id="sdate" aria-label="Date de la séance" value="${esc(x.sd)}" max="${x.T}"></label></section>${rest()}`;
     }
     const n = plan(x, e), q = setsOf(e, v), j = fix?.startsWith(e.id + '-') ? +fix.split('-')[1] : q.findIndex(q => !q.ok), k = `${e.id}-${j}`, fixing = j >= 0 && q[j]?.ok, kg = usual(v, e, n.kg, j), body = e.kind === 'c', any = q.some(q => q.ok);
-    const up = i < 2 && !x.prog.deload && !any ? C.warmup(e, n.kg) : [], old = histOf(x.L, e.name)[0], hint = /réserve|échec|Décharge/.test(n.why) ? '' : ` Garde ${plural(e.rir, 'répétition')} en réserve.`, art = tool(e, j < 0 ? usual(v, e, n.kg, e.sets) : C.num(q[j]?.kg) ?? kg);
+    const up = e.warm && !x.prog.deload && !any ? C.warmup(e, n.kg) : [], old = histOf(x.L, e.name)[0], hint = /réserve|échec|Décharge/.test(n.why) ? '' : ` Garde ${plural(e.rir, 'répétition')} en réserve.`, art = tool(e, j < 0 ? usual(v, e, n.kg, e.sets) : C.num(q[j]?.kg) ?? kg);
     const why = body || kg || C.num(q[j]?.kg) ? n.why : n.why.replace('prends une charge', 'touche le 0 et tape une charge');
-    return `${top}<h1>${esc(e.name)}</h1><p>${esc(why)}.${hint}</p></header><section id="ex-${e.id}">${art ? `<div class="gear" id="gear">${art}</div>` : ''}
+    return `${top}<h1>${esc(e.name)}</h1><p>${esc(why)}.${hint}</p></header><section id="ex-${e.id}">${view(e.name, e.kind, art)}${C.HOW[e.name] && !any ? `<p class="pose">${C.HOW[e.name]}</p>` : ''}
       ${j < 0 ? '<button class="go" data-a="next">Exercice suivant</button>' : `<div class="act"><h2>${fixing ? `Corriger la série ${j + 1}` : `Série ${j + 1} sur ${e.sets}`}</h2>
       ${stepper('kg-' + k, k, 'kg', q[j]?.kg, fr(kg || 0, 2), 1, body ? 'kg de lest' : e.kind === 'b' ? 'kg, barre comprise' : 'kg', `${body ? 'Lest en kilos' : e.kind === 'b' ? 'Kilos, barre comprise' : 'Kilos'}, série ${j + 1}`, kg || body ? '' : e.kind === 'b' ? 20 : C.step(e, 0, []))}${stepper('reps-' + k, k, 'reps', q[j]?.reps, n.reps, 1, 'répétitions', `Répétitions, série ${j + 1}`)}
       ${fixing ? `<button class="go" data-a="fixed">C’est bon</button><button class="txt" data-undone="${k}">Enlever cette série</button>` : `<button class="go" id="ok-${k}" data-done="${k}" data-kg="${kg ?? ''}" data-reps="${n.reps}" data-rest="${e.rest}">Série faite</button>`}</div>`}
@@ -278,9 +285,9 @@ const V = {
     const P = x.prog, most = Math.max(...P.weeks.map(w => w.sets));
     return `${head('Programme', 'seance', 'Séance')}<section><div class="card"><div class="weeks" aria-hidden="true">${P.weeks.map((w, i) => { const h = Math.round(w.sets / most * 90); return `<div${i === P.week ? ' class="on"' : ''}><i style="height:${h}px;margin-top:${90 - h}px"></i>${i + 1}</div>`; }).join('')}</div>
       <p><b>Semaine ${P.week + 1} sur 5, ${P.phase.toLowerCase()}.</b> ${P.deload ? 'Moins de séries et des charges allégées : ton corps récupère.' : `Garde ${P.reserve} répétition${P.reserve > 1 ? 's' : ''} en réserve : pose la barre quand tu pourrais encore en faire ${P.reserve}.`}</p></div>
-      <div class="rows">${P.sessions.map((q, i) => fold('prog-' + i, q.name + (i > 2 ? `, ${i + 1}e jour` : ''), `<ul class="list">${q.ex.map(e => `<li><span>${esc(e.name)}</span><small>${e.sets} × ${e.lo} à ${e.hi}</small></li>`).join('')}<li><span>Tapis</span><small>${C.RUN} min</small></li></ul>`, q.min + ' min')).join('')}
+      <div class="rows">${P.sessions.map((q, i) => fold('prog-' + i, q.name + (i > 2 ? `, ${i + 1}e jour` : ''), `<ul class="list">${q.ex.map(e => `<li>${pic(e.name, e.kind, false, true)}<span>${esc(e.name)}</span><small>${e.sets} × ${e.lo} à ${e.hi}</small></li>`).join('')}<li>${pic('Tapis', 'tap', false, true)}<span>Tapis</span><small>${C.RUN} min</small></li></ul>`, q.min + ' min')).join('')}
       ${fold('volume', 'Séries par muscle', `<div class="macros">${Object.entries(P.volume).sort((a, b) => b[1] - a[1]).map(([g, n]) => `<div class="macro"><span>${g}</span><small>${fr(n)}</small>${bar(n / 20)}</div>`).join('')}</div><p class="mute">Par semaine. Un développé compte aussi pour moitié pour les triceps, un tirage pour les biceps, un squat pour les fessiers.</p>`)}</div>
-      </section>`;
+      <p class="mute">Dessins : <a href="https://repdb.co" target="_blank" rel="noopener">Exercise data by RepDB (repdb.co)</a></p></section>`;
   },
   'seance/historique': x => `${head('Séances passées', 'seance', 'Séance')}<section>${x.L.length ? `<div class="rows">${x.L.slice(0, 30).map(l => fold('l-' + esc(l.id), cap(nice(l.d)), `<ul class="list">${l.ex.map(e => `<li><span>${esc(e.n)}</span><small>${show(e.sets)}</small></li>`).join('')}<li><span>Tapis</span><input id="run-${esc(l.id)}" data-run="${esc(l.id)}" inputmode="numeric" autocomplete="off" aria-label="Minutes de tapis" value="${l.run?.min || 0}"><small>min</small></li></ul><button class="txt" data-dell="${esc(l.id)}">Supprimer cette séance</button>`, esc(l.name))).join('')}</div>` : '<p>Ta première séance terminée apparaîtra ici.</p>'}</section>`,
 
