@@ -348,6 +348,14 @@ const Core = (() => {
     if (/\b(restes?|comme|pareil|memes?)\b|\bd'(avant[ -])?hier\b/.test(s)) return { m: null, back: 0 };
     return { m: l.length === 1 ? l[0] : h > 3 && h < 24 ? mealAt(+h) : null, back: /\bavant[ -]hier\b/.test(s) ? 2 : /\bhier\b/.test(s) ? 1 : 0 };
   }
+  const WEEK = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'], MONTH = ['janv', 'fevr', 'mars', 'avr', 'mai', 'juin', 'juil', 'aout', 'sept', 'oct', 'nov', 'dec'];
+  function daysIn(text, now = new Date()) { // les jours passés qu'un message nomme, avec leur date : « hier soir », « vendredi midi », « le 24 décembre ». Un jour de la semaine est le dernier venu, aujourd'hui compris
+    const s = norm(text), T = iso(now), o = {}, m = /\ble (\d\d?)(?:er)? (janv|fevr|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)/.exec(s);
+    if (/\bavant[ -]hier\b/.test(s)) o['avant-hier'] = addDays(T, -2); if (/\bhier\b/.test(s.replace(/avant[ -]hier/g, ''))) o.hier = addDays(T, -1); if (/\bla veille\b/.test(s)) o['la veille'] = addDays(T, -1);
+    WEEK.forEach((d, i) => { const q = new RegExp(`\\b${d}\\b( dernier| passe)?(?! prochain)`).exec(s); if (q) o[d] = addDays(T, -((now.getDay() - i + 7) % 7 || (q[1] ? 7 : 0))); });
+    if (m) { const day = y => `${y}-${String(MONTH.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`, y = now.getFullYear(), d = day(y) > T ? day(y - 1) : day(y); if (addDays(d, 0) === d) o[`le ${+m[1]} ${m[2]}`] = d; }
+    return o;
+  }
   const most = f => /poudre/.test(f.n) ? 60 : f.role === 'P' ? (f.tag.includes('l') ? 300 : f.u ? 200 : 350) : f.role === 'C' ? (f.kcal > 200 ? 150 : 500) : f.kcal > 800 ? 25 : f.kcal > 400 ? 50 : 150;
   const least = f => f.role === 'P' ? (/poudre/.test(f.n) ? 10 : 40) : f.role === 'C' ? 20 : 5;
 
@@ -398,55 +406,84 @@ const Core = (() => {
     }).sort((a, b) => 'PCVRF'.indexOf(a.role) - 'PCVRF'.indexOf(b.role) || b.g - a.g);
   }
   /* ---------- Photo de l'assiette, capture d'une commande ---------- */
-  // Question posée à Claude. S'il reprend un nom de la liste, les calories viennent de la table de l'app : il n'estime alors que les grammes
-  // photo : nombre d'images du repas, assiette ou texte. zoom : l'app peut en agrandir une zone. near : agrandissements joints à la suite. desc : repas décrit avec des mots. before, note et fix : première estimation et correction. had : ce qui est déjà noté à ce repas. usual : aliments habituels. plate : diamètre des assiettes
-  function plateAsk({ photo = 0, zoom = false, near = 0, desc = '', fix = '', before = [], note = '', had = [], usual = [], plate = null, meal = 'repas' } = {}) {
-    const said = JSON.stringify, whole = l => l.map(q => `${q.n} ${q.g} g${known(q.n) || !q.kcal ? '' : ` (${q.kcal} kcal, p ${q.p}, c ${q.c}, f ${q.f})`}`).join(' ; '), cm = plate || 26, cm2 = Math.round(cm * cm * .0785) * 10, part = Math.round(cm2 / 40) * 10, { n, g, kcal, p, c, f } = portion(known('Riz cuit'), part);
+  // Questions posées à Claude, une pour des images, une pour des mots. S'il reprend un nom de la liste, les calories viennent de la table de l'app : il n'estime alors que les grammes
+  const said = JSON.stringify, line = q => `${q.n} ${q.g} g${known(q.n) || !q.kcal ? '' : ` (${q.kcal} kcal, p ${q.p}, c ${q.c}, f ${q.f})`}`, whole = l => l.map(line).join(' ; ');
+  const FAT = all => `- Compte sur une ligne à part l'huile, le beurre ou la sauce qui se voit. Cuisson ou assaisonnement sans gras visible : 5 g d'huile ${all}. Si ça brille franchement ou si c'est frit : 10 à 15 g. Sauce commandée, même invisible : 40 g, ou 20 g d'huile si c'est huile et citron. Rien pour des fruits, un laitage, un aliment cru sans sauce, ni pour un plat complet de la liste (pizza, burger, lasagnes, pop-corn), qui les contient déjà.`;
+  const MIXED = '- Plat mélangé (couscous, gratin, sandwich) : détaille ses composants si tu peux les estimer, sinon une seule ligne.', TOTALS = 'g : grammes mangés. kcal, p (protéines), c (glucides), f (lipides) : totaux pour ces grammes, pas pour 100 g.';
+  const names = (usual, read = '') => [
+    `- Calories ou macros ${read}données par elle : elles font foi. Une seule ligne par produit, à son nom, avec ces valeurs ramenées à ce qui a été mangé. Si elle les donne pour un nom de la liste, ajoute « (tes chiffres) » à ce nom.`, // sans cet ajout, les valeurs de la liste les remplaceraient
+    `- Noms : si l'aliment est dans cette liste, recopie son nom exact ; sinon donne un nom français court (« avec peau » ou pané : seulement si ${read ? 'ça se voit' : 'c\'est dit'}). Liste : ${FOODS.map(f => f.n).join(' ; ')}.`,
+    usual.length && `- Ce qu'elle note d'habitude, avec ses quantités : ${whole(usual)}. Sers-t'en seulement pour trancher un doute.`];
+  // photo : nombre d'images du repas, assiette ou texte. zoom : l'app peut en agrandir une zone. near : agrandissements joints à la suite. before, note et fix : première estimation et correction. had : ce qui est déjà noté à ce repas. usual : aliments habituels. plate : diamètre des assiettes
+  function plateAsk({ photo = 1, zoom = false, near = 0, fix = '', before = [], note = '', had = [], usual = [], plate = null, meal = 'repas' } = {}) {
+    const cm = plate || 26, cm2 = Math.round(cm * cm * .0785) * 10, part = Math.round(cm2 / 40) * 10, { n, g, kcal, p, c, f } = portion(known('Riz cuit'), part);
     return [
-      `${photo ? `${photo > 1 ? `Voici ${photo} images d'un même repas (${meal.toLowerCase()}). Ce qui se voit sur plusieurs ne compte qu'une fois : un aliment et son paquet, un plat et sa commande. Chacune est` : `Voici l'image d'un repas (${meal.toLowerCase()}) :`} soit une photo de ce qu'une personne a mangé, soit du texte, en capture ou en photo (commande en ligne, ticket, carte, recette, étiquette).` : `Une personne décrit son repas (${meal.toLowerCase()}) : ${said(desc)}.`} Dis ce qu'elle a mangé et en quelle quantité, pour son suivi de calories.`,
+      `${photo > 1 ? `Voici ${photo} images d'un même repas (${meal.toLowerCase()}). Ce qui se voit sur plusieurs ne compte qu'une fois : un aliment et son paquet, un plat et sa commande. Chacune est` : `Voici l'image d'un repas (${meal.toLowerCase()}) :`} soit une photo de ce qu'une personne a mangé, soit du texte, en capture ou en photo (commande en ligne, ticket, carte, recette, étiquette). Dis ce qu'elle a mangé et en quelle quantité, pour son suivi de calories.`,
       near > 0 && `${near > 1 ? `Les ${near} dernières images sont les agrandissements que tu as demandés` : 'La dernière image est l\'agrandissement que tu as demandé'} : lis-y ce qui est écrit.`,
       before.length ? `Tu as déjà estimé ce repas : ${whole(before)}.${note && ` Ta note : ${said(note)}.`} Elle corrige : ${said(fix)}. Sa correction fait foi : renvoie la liste complète, corrigée.` : fix && `Elle précise : ${said(fix)}.`,
-      had.length && `Elle a déjà noté à ce repas : ${whole(had)}. Si ${photo ? 'l\'image montre' : 'elle décrit'} ce même repas, mets "deja":true et renvoie le repas entier, mis à jour avec ce que tu apprends${photo ? ' : une photo du plat remplace les quantités devinées d\'après une commande, en plus ou en moins, sauf pour ce qui ne s\'y voit pas, sauce et huile comprises ; une commande dit les vrais ingrédients du plat, à la place de ceux devinés sur la photo' : ''}. Ce qui était noté et n'apparaît plus reste dans la liste. Si c'est autre chose qui s'ajoute (un dessert, une boisson, un autre plat), mets "deja":false et ne renvoie que ce qui s'ajoute.`,
+      had.length && `Elle a déjà noté à ce repas : ${whole(had)}. Si l'image montre ce même repas, mets "deja":true et renvoie le repas entier, mis à jour avec ce que tu apprends : une photo du plat remplace les quantités devinées d'après une commande, en plus ou en moins, sauf pour ce qui ne s'y voit pas, sauce et huile comprises ; une commande dit les vrais ingrédients du plat, à la place de ceux devinés sur la photo. Ce qui était noté et n'apparaît plus reste dans la liste. Si c'est autre chose qui s'ajoute (un dessert, une boisson, un autre plat), mets "deja":false et ne renvoie que ce qui s'ajoute.`,
       '\nMéthode :',
-      `- Relève tout ce qui se mange ou se boit${photo ? ', même à moitié caché ou au bord de l\'image' : ''}. ${photo ? 'Laisse de côté l\'eau, le café et le thé sans sucre.' : 'Laisse de côté l\'eau. Ce qui n\'a presque pas de calories (café, thé, créatine) a sa ligne aussi : elle veut retrouver tout ce qu\'elle a écrit.'}`,
-      photo ? `- Quantité sur une photo : ce qui est servi, cuit, sans os, noyau, coquille ni emballage. Trouve l'échelle dans l'image (${plate ? `ses assiettes plates font ${plate} cm` : 'une assiette plate fait environ 26 cm'}, une fourchette 20 cm, un bol à emporter 15 cm, un grand 18 cm, un verre, une main, une canette), puis mesure chaque aliment. cm2 : la surface qu'il couvre vue de dessus, même si la photo est prise de biais, sans les vides (l'assiette entière fait ${cm2} cm²). d : ses grammes par cm², hauteur habituelle comprise, relevés sur des assiettes pesées : viande, poisson, tomates cerises 1,5 ; œufs 1,4 ; saucisse, fruits en morceaux 1,3 ; pommes de terre 1,1 ; riz, pâtes, semoule, autres légumes 1 ; pizza 0,8 ; feuilles de salade 0,3 ; pop-corn 0,15. Multiplie d par 1,5 dans un bol ou une assiette creuse, jamais parce qu'un tas paraît haut. g = cm2 × d, sans le ramener vers une portion habituelle : on voit facilement trop gros, et une grosse assiette reste une grosse assiette. Seuls un fruit entier, une tranche, un verre, un pot, l'huile et les sauces s'estiment directement en grammes, sans cm2 ni d.`
-        : '- Quantité : ce qui est servi, cuit, sans os, noyau ni emballage. Si elle n\'est pas dite, prends une portion servie à table à un adulte sportif.',
-      photo && '- Quantité dans un texte : une commande donne les ingrédients, rarement les poids. Prends la portion que sert ce genre d\'endroit, d\'après le nom du plat, sa taille, le nombre d\'articles (« 2x ») et de garnitures. Repères, sauce comprise : salade ou bol composé 350 à 500 g en tout, sandwich ou burger 250 à 400 g, assiette garnie 450 à 600 g. Dans un bol : viande ou poisson 100 à 120 g cuits, base de céréales 100 à 150 g, chaque garniture 20 à 50 g, sauce 30 à 50 g. Vérifie que la somme tient dans ces repères.',
+      '- Relève tout ce qui se mange ou se boit, même à moitié caché ou au bord de l\'image. Laisse de côté l\'eau, le café et le thé sans sucre.',
+      `- Quantité sur une photo : ce qui est servi, cuit, sans os, noyau, coquille ni emballage. Trouve l'échelle dans l'image (${plate ? `ses assiettes plates font ${plate} cm` : 'une assiette plate fait environ 26 cm'}, une fourchette 20 cm, un bol à emporter 15 cm, un grand 18 cm, un verre, une main, une canette), puis mesure chaque aliment. cm2 : la surface qu'il couvre vue de dessus, même si la photo est prise de biais, sans les vides (l'assiette entière fait ${cm2} cm²). d : ses grammes par cm², hauteur habituelle comprise, relevés sur des assiettes pesées : viande, poisson, tomates cerises 1,5 ; œufs 1,4 ; saucisse, fruits en morceaux 1,3 ; pommes de terre 1,1 ; riz, pâtes, semoule, autres légumes 1 ; pizza 0,8 ; feuilles de salade 0,3 ; pop-corn 0,15. Multiplie d par 1,5 dans un bol ou une assiette creuse, jamais parce qu'un tas paraît haut. g = cm2 × d, sans le ramener vers une portion habituelle : on voit facilement trop gros, et une grosse assiette reste une grosse assiette. Seuls un fruit entier, une tranche, un verre, un pot, l'huile et les sauces s'estiment directement en grammes, sans cm2 ni d.`,
+      '- Quantité dans un texte : une commande donne les ingrédients, rarement les poids. Prends la portion que sert ce genre d\'endroit, d\'après le nom du plat, sa taille, le nombre d\'articles (« 2x ») et de garnitures. Repères, sauce comprise : salade ou bol composé 350 à 500 g en tout, sandwich ou burger 250 à 400 g, assiette garnie 450 à 600 g. Dans un bol : viande ou poisson 100 à 120 g cuits, base de céréales 100 à 150 g, chaque garniture 20 à 50 g, sauce 30 à 50 g. Vérifie que la somme tient dans ces repères.',
       photo > 1 && '- Commande et photo du même plat : la commande dit ce qu\'il y a dedans, la photo dit combien. Recopie dans "commande" les ingrédients qu\'elle détaille, sauce comprise : chacun a sa ligne, mesurée sur la photo. S\'il ne s\'y voit pas, il est mélangé ou dessous : mets sa portion habituelle. Ce plat n\'en contient pas d\'autres : ce que tu crois y voir en plus en est un, mal reconnu. Si elle ne donne que le nom du plat, relève les ingrédients sur la photo.',
-      photo && '- Texte : une ligne par ingrédient écrit. Un nom abrégé, mal orthographié ou dans une autre langue se devine avec le reste. Laisse de côté les prix, les frais, les couverts et les articles annulés. Ne recopie ni nom de personne ni adresse.',
-      '- Compte sur une ligne à part l\'huile, le beurre ou la sauce qui se voit. Cuisson ou assaisonnement sans gras visible : 5 g d\'huile en tout. Si ça brille franchement ou si c\'est frit : 10 à 15 g. Sauce commandée, même invisible : 40 g, ou 20 g d\'huile si c\'est huile et citron. Rien pour des fruits, un laitage, un aliment cru sans sauce, ni pour un plat complet de la liste (pizza, burger, lasagnes, pop-corn), qui les contient déjà.',
-      '- Plat mélangé (couscous, gratin, sandwich) : détaille ses composants si tu peux les estimer, sinon une seule ligne.',
-      photo && '- Plat ou commande pour plusieurs personnes : compte une seule part et dis-le dans la note.',
-      photo && '- Produit emballé : la photo dit ce que c\'est, pas combien elle en a mangé. Compte le sachet individuel, la barre, le pot ou la canette qu\'on voit à part ; sinon un seul des sachets que le paquet annonce (« 6 étuis de 3 » : un étui de 3) ; sinon la portion écrite. Jamais tout un paquet prévu pour plusieurs fois. Dans la note : combien de pièces tu as comptées, et les calories d\'une seule.',
+      '- Texte : une ligne par ingrédient écrit. Un nom abrégé, mal orthographié ou dans une autre langue se devine avec le reste. Laisse de côté les prix, les frais, les couverts et les articles annulés. Ne recopie ni nom de personne ni adresse.',
+      FAT('en tout'), MIXED,
+      '- Plat ou commande pour plusieurs personnes : compte une seule part et dis-le dans la note.',
+      '- Produit emballé : la photo dit ce que c\'est, pas combien elle en a mangé. Compte le sachet individuel, la barre, le pot ou la canette qu\'on voit à part ; sinon un seul des sachets que le paquet annonce (« 6 étuis de 3 » : un étui de 3) ; sinon la portion écrite. Jamais tout un paquet prévu pour plusieurs fois. Dans la note : combien de pièces tu as comptées, et les calories d\'une seule.',
       zoom && '- Valeurs, grammage ou nombre de pièces écrits trop petit, de biais ou à l\'envers : ne devine pas, demande à les voir en grand. Réponds alors seulement {"zoom":[{"image":1,"x":0.1,"y":0.6,"w":0.3,"h":0.1,"turn":180}]}, avec une zone serrée par texte utile, trois au plus : les valeurs, le poids avec le nombre de sachets ou de pièces. x, y, w, h : fractions de l\'image depuis son coin en haut à gauche. turn : degrés à tourner vers la droite pour remettre le texte droit (0, 90, 180 ou 270).',
-      photo && '- Écran d\'une balance ou de son app (poids, masse grasse) : ce n\'est pas un repas. N\'en compte rien et ajoute "pesee":true à ta réponse.',
-      `- Calories ou macros ${photo ? 'écrites (étiquette, fiche du plat) ou ' : ''}données par elle : elles font foi. Une seule ligne par produit, à son nom, avec ces valeurs ramenées à ce qui a été mangé. Si elle les donne pour un nom de la liste, ajoute « (tes chiffres) » à ce nom.`, // sans cet ajout, les valeurs de la liste les remplaceraient
-      `- Noms : si l'aliment est dans cette liste, recopie son nom exact ; sinon donne un nom français court (« avec peau » ou pané : seulement si ça se voit). Liste : ${FOODS.map(f => f.n).join(' ; ')}.`,
-      usual.length && `- Ce qu'elle note d'habitude, avec ses quantités : ${whole(usual)}. Sers-t'en seulement pour trancher un doute.`,
+      '- Écran d\'une balance ou de son app (poids, masse grasse) : ce n\'est pas un repas. N\'en compte rien et ajoute "pesee":true à ta réponse.',
+      ...names(usual, 'écrites (étiquette, fiche du plat) ou '),
       '\nRéponds uniquement par un objet JSON de cette forme :',
-      `{${had.length ? '"deja":false,' : ''}${photo > 1 ? '"commande":["riz"],' : ''}"items":[${said({ n, ...(photo ? { cm2: part, d: 1 } : {}), g, kcal, p, c, f })}],"note":"J\'ai compté 5 g d\'huile, qui ne se voit pas."}`,
+      `{${had.length ? '"deja":false,' : ''}${photo > 1 ? '"commande":["riz"],' : ''}"items":[${said({ n, cm2: part, d: 1, g, kcal, p, c, f })}],"note":"J\'ai compté 5 g d\'huile, qui ne se voit pas."}`,
       photo > 1 && 'commande : les ingrédients écrits sur une commande, jamais ceux d\'une étiquette ; [] s\'il n\'y en a pas.', // les recopier d'abord évite d'en oublier un, ou d'en ajouter un qui lui ressemble
-      photo && 'cm2 et d : seulement pour une photo de nourriture, pas pour du texte.',
-      'g : grammes mangés. kcal, p (protéines), c (glucides), f (lipides) : totaux pour ces grammes, pas pour 100 g.',
-      `note : une phrase courte, en tutoyant la personne, sur ce que tu as supposé ou ce qui reste incertain (${photo ? 'huile, viande ou fromage cachés dessous' : 'huile, sauce, taille'}).`,
-      `Si ${photo ? 'l\'image ne dit pas ce qu\'elle a mangé (rien à manger, illisible, carte sans plat choisi)' : 'ce n\'est pas un repas'} : {"items":[],"note":"${photo ? 'ce que tu vois et ce qui te manque' : 'ce qui manque'}, en une phrase"}.`
+      'cm2 et d : seulement pour une photo de nourriture, pas pour du texte.', TOTALS,
+      'note : une phrase courte, en tutoyant la personne, sur ce que tu as supposé ou ce qui reste incertain (huile, viande ou fromage cachés dessous).',
+      'Si l\'image ne dit pas ce qu\'elle a mangé (rien à manger, illisible, carte sans plat choisi) : {"items":[],"note":"ce que tu vois et ce qui te manque, en une phrase"}.'
+    ].filter(Boolean).join('\n');
+  }
+  // Repas dits, souvent dictés le soir : toute la journée tient dans un message, et un oubli s'ajoute plus tard au repas nommé. Claude ne renvoie que ce qui change : rien de déjà noté ne peut se perdre
+  // desc et fix : ses mots, puis sa correction. list : ce qui est déjà noté, avec sa ligne (row) et son jour (d). mine : numéros des lignes tirées de ce message. meal et day : où va ce qui n'a pas de moment dit. days : { jour nommé : sa date }, quand il parle d'un autre jour
+  const CUP = 40, APART = ['cafe', 'shaker'], long = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  function sayAsk({ desc = '', fix = '', list = [], mine = [], usual = [], meal = 'Dîner', day = '', days = null } = {}) {
+    const { n, g, kcal, p, c, f } = portion(known('Riz cuit'), 150), far = days || list.some(q => q.d !== list[0].d);
+    return [
+      `Voici le message d'une personne qui note ses repas, souvent dicté à son téléphone :\n${said(desc)}`, // annoncé ainsi : écrit au fil d'une phrase, un message court passait pour un exemple
+      mine.length ? `\nTu en as déjà tiré ${mine.length > 1 ? `les lignes ${mine.join(', ')}` : `la ligne ${mine[0]}`} ci-dessous. Voici maintenant sa correction, qui fait foi :\n${said(fix)}` : fix && fix !== desc && `\nElle précise :\n${said(fix)}`,
+      `\nRelève tout ce qu'elle dit avoir mangé${mine.length ? ' et que sa correction change' : ''}, en quelle quantité et à quel repas, pour son suivi de calories.`,
+      list.length && `\nDéjà noté :\n${list.map((q, i) => `${i + 1}. ${far ? long(q.d) + ', ' : ''}${q.row} : ${line(q)}`).join('\n')}\nCes lignes comptent déjà. Ce qu'elle en redit, même avec d'autres mots (« ma salade » pour ses ingrédients), ne le renvoie pas : seulement ce qui manque.\nSi elle change une de ces lignes (autre aliment, autre quantité, autre repas), renvoie la ligne juste, entière, avec le numéro de l'ancienne dans "remplace". Si elle n'en a pas mangé une, mets seulement son numéro dans "enleve". Ne touche pas aux autres.`,
+      '\nMéthode :',
+      '- Message dicté : un mot qui n\'a pas de sens est mal transcrit : retrouve l\'aliment qui sonne pareil. Si elle se reprend (« non, deux »), sa dernière version compte. « Je vais manger » compte comme mangé, sauf pour demain.',
+      `- repas : Petit-déjeuner (jusqu'à 11 h 30), Déjeuner (jusqu'à 15 h), Collation (jusqu'à 18 h) ou Dîner (toute la soirée), d'après le moment qu'elle dit. Sans moment dit : celui de ce qu'elle vient de citer, sinon ${meal}. Deux rangements à part, à toute heure : "Café" pour le café et le sucre mis dedans (un café : ${CUP} g, un sucre ou une cuillère : ${known('Sucre').u.g} g), "Shaker" pour la protéine en poudre et la créatine.`,
+      days && `- jour : celui où elle l'a mangé. ${Object.entries(days).map(([k, d]) => `${k} : ${long(d)}, ${d}`).join(' ; ')}. Sans jour dit : ${day}.`,
+      '- Relève tout ce qui se mange ou se boit, une ligne par aliment et par repas. Laisse de côté l\'eau. Ce qui n\'a presque pas de calories (café, thé, créatine) a sa ligne aussi : elle veut retrouver tout ce qu\'elle a dit.',
+      '- Quantité : ce qui est servi, cuit, sans os, noyau ni emballage. Si elle n\'est pas dite, prends une portion servie à table à un adulte sportif. Un nombre dit vaut en tout : « trois cafés avec deux sucres », ce sont deux sucres, sauf si elle dit « chacun » ou « par café ».',
+      FAT('par repas'), MIXED, ...names(usual),
+      '\nRéponds uniquement par un objet JSON de cette forme :',
+      `{"items":[${said({ repas: 'Déjeuner', ...(days && { jour: day }), ...(list.length && { remplace: null }), n, g, kcal, p, c, f })}],${list.length ? '"enleve":[],' : ''}"note":"J'ai compté 5 g d'huile pour la cuisson."}`,
+      list.length && 'remplace : le numéro de la ligne notée que celle-ci corrige ; null pour un ajout.', TOTALS,
+      'note : une phrase courte, en tutoyant la personne, sur ce que tu as supposé ou ce qui reste incertain (huile, sauce, taille).',
+      `Si elle ne parle d'aucun aliment${list.length ? ', ou si tout est déjà noté' : ''} : "items" vide, et dans la note ce qui manque${list.length ? ', ou « Tout est déjà noté. »' : ''}`
     ].filter(Boolean).join('\n');
   }
   const clean = (s, n) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, n);
-  function plateRead(r) { // réponse de Claude : rien n'est cru sur parole
+  const nth = v => { const i = num(v); return Number.isInteger(i) && i > 0 ? i : 0; };
+  function plateRead(r) { // réponse de Claude : rien n'est cru sur parole. m et d : le repas et le jour dits, cup : la ligne du café (1) ou du shaker (2), of : la ligne notée qu'il corrige, s'il y en a
     const items = [];
-    for (const q of (Array.isArray(r) ? r : Array.isArray(r?.items) ? r.items : []).slice(0, 20)) {
+    for (const q of (Array.isArray(r) ? r : Array.isArray(r?.items) ? r.items : []).slice(0, 40)) {
       const n = clean(q?.n, 60), g = Math.round(num(q?.g) ?? 0), v = k => Math.max(0, num(q?.[k]) ?? 0); if (!n || !(g > 0 && g <= 3000)) continue;
-      if (known(n)) { items.push(portion(known(n), g)); continue; }
+      const row = norm(clean(q.repas, 20)), m = MEALS.findIndex(([name]) => norm(name) === row), cup = APART.indexOf(row) + 1, at = { ...(m >= 0 && { m }), ...(cup && { cup }), ...(/^20\d\d-\d\d-\d\d$/.test(q.jour) && addDays(q.jour, 0) === q.jour && { d: q.jour }), ...(nth(q.remplace) && { of: nth(q.remplace) }) };
+      if (known(n)) { items.push({ ...portion(known(n), g), ...at }); continue; }
       const k = Math.min(1, g / (v('p') + v('c') + v('f') || 1)), [p, c, f] = ['p', 'c', 'f'].map(m => r1(v(m) * k)), sum = p * 4 + c * 4 + f * 9; // jamais plus de macros que de grammes
       const kcal = Math.round(Math.min(g * 9, sum > v('kcal') * 1.5 ? sum : v('kcal'))); // calories absentes, ou données pour 100 g : refaites avec les macros. Un vrai zéro (soda sans sucre) se garde
-      if (kcal > 0 || num(q.kcal) === 0) items.push({ n: n[0].toUpperCase() + n.slice(1), g, kcal, p, c, f });
+      if (kcal > 0 || num(q.kcal) === 0) items.push({ n: n[0].toUpperCase() + n.slice(1), g, kcal, p, c, f, ...at });
     }
+    const out = (Array.isArray(r?.enleve) ? r.enleve : []).map(nth).filter(Boolean);
     const zoom = (Array.isArray(r?.zoom) ? r.zoom : []).slice(0, 3).map(q => { // une marge autour de chaque zone : Claude vise un peu à côté
       const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(k => clamp(num(q?.[k]) ?? -1, -1, 1)), a = w * .15 + .02, b = h * .25 + .02, x0 = Math.max(0, x - a), y0 = Math.max(0, y - b);
       return x >= 0 && y >= 0 && w > 0 && h > 0 && x0 < 1 && y0 < 1 && { n: Math.max(0, Math.round(num(q.image) ?? 1) - 1), x: x0, y: y0, w: Math.min(1, x + w + a) - x0, h: Math.min(1, y + h + b) - y0, turn: ((Math.round((num(q.turn) ?? 0) / 90) % 4) + 4) % 4 };
     }).filter(Boolean);
-    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true', zoom, weigh: String(r?.pesee) === 'true' }; // same : ce repas était déjà noté, la liste le remplace. zoom : zones à montrer en grand. weigh : une pesée, à relire avec weighAsk
+    return { items, note: clean(r?.note, 240), same: String(r?.deja) === 'true', ...(out.length && { out }), zoom, weigh: String(r?.pesee) === 'true' }; // same : ce repas était déjà noté, la liste le remplace. out : numéros des lignes à enlever. zoom : zones à montrer en grand. weigh : une pesée, à relire avec weighAsk
   }
   function weighAsk(day) { // capture de Zepp Life, ou photo de la balance. day : date de l'image
     return [
@@ -474,6 +511,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, menu, shopping, plateAsk, plateRead, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, daysIn, menu, shopping, plateAsk, sayAsk, CUP, plateRead, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
