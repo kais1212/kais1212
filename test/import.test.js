@@ -70,6 +70,17 @@ test('Zepp Life : pesées de plusieurs personnes', () => {
   const twin = Array.from({ length: 6 }, (_, i) => row('11-' + String(i + 1).padStart(2, '0'), 81, 168)); A.throws(() => I.parseZepp(csv([...me, ...twin.map(x => x.replace(' 11:', ' 12:'))]), O.since, null), { code: 'who' }); // même poids, autre taille
   const cut = Array.from({ length: 12 }, (_, i) => row(String(i + 1).padStart(2, '0') + '-01', 100 - i * 2)); A.equal(n(I.parseZepp(csv(cut), O.since, null)), 12); // −22 kg en un an : une seule personne
 });
+test('pesées reçues par e-mail depuis le raccourci', () => {
+  const T = O.today, m = (subject, snippet = 'ok') => ({ id: 'a', subject, snippet, sender: 'x@example.com' }), q = (...l) => I.parseMails({ threads: l.map(s => ({ id: 't', messageCount: 1, messages: [typeof s === 'string' ? m(s) : s] })) }, T);
+  A.deepEqual(q('Coach muscu poids 81,4 kg 20 déc. 2026 à 08:15'), { n: 1, bare: 0, days: { '2026-12-20': { w: 81.4 } } });
+  for (const d of ['1 déc. 2026 à 08:15', '1er décembre 2026', '01/12/2026 08:15', '2026-12-01T08:15:00+01:00', '1 déc. 2026, 08:15']) A.deepEqual(q(`Coach muscu poids 81.4000015258789 ${d}`).days, { '2026-12-01': { w: 81.4 } }, d); // tous les formats de date de l'iPhone
+  A.deepEqual(q('Coach muscu poids 90 kg 15 août 2026 à 7:05', 'Coach muscu poids 89,5\u202fkg 3 févr. 2026 à 07:05').days, { '2026-08-15': { w: 90 }, '2026-02-03': { w: 89.5 } });
+  A.deepEqual(q(m('Coach muscu', 'Poids : 81,4 kg 20 déc. 2026 à 08:15 Envoyé de mon iPhone')).days, { '2026-12-20': { w: 81.4 } }); // dans le message plutôt que dans l'objet
+  A.deepEqual(q('Coach muscu poids 82 kg 20 déc. 2026 à 19:40', 'Coach muscu poids 81 kg 20 déc. 2026 à 07:10', 'Coach muscu poids 81,6 kg 20 déc. 2026 à 12:00').days, { '2026-12-20': { w: 81 } }); // la première du jour
+  A.deepEqual(q('Coach muscu poids 81,4 kg', 'Coach muscu poids', 'Coach muscu poids 81,427 déc. 2026'), { n: 3, bare: 2, days: {} }); // sans date : jamais attribué au jour de l'e-mail
+  A.deepEqual(q('Poids 80 kg 20 déc. 2026', 'Re: ton abonnement', 'Coach muscu poids 8140 kg 20 déc. 2026', 'Coach muscu poids 12 kg 20 déc. 2026', 'Coach muscu poids 81 kg 31 févr. 2026', 'Coach muscu poids 81 kg 20 déc. 2027').days, {}); // autre objet, valeur ou date impossible, demain
+  for (const x of [{}, null, undefined, 'x', { threads: null }, { threads: [{ messages: [{ subject: 4 }] }] }]) A.deepEqual(I.parseMails(x, T), { n: 0, bare: 0, days: {} });
+});
 test('texte collé depuis un Raccourci', () => {
   const T = O.today, q = s => I.parseQuick(s, T);
   A.deepEqual(q('Poids: 81,2 kg\ngraisse 0,184\npas 9\u202f120\nsommeil 7.2'), { [T]: { w: 81.2, bf: 18.4, steps: 9120, sleep: 7.2 } });

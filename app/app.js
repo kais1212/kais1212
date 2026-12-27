@@ -7,6 +7,7 @@ const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fr(Math.abs(v), 2);
 const plural = (n, w) => `${fr(n, 0)} ${w}${n > 1 ? 's' : ''}`;
 const today = () => C.dayOf(Date.now()), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const nice = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const glue = s => s.replace(/« /g, '«\u00a0').replace(/ (?=[»:?!])/g, '\u00a0'); // un guillemet ou deux-points ne passe pas seul à la ligne
 const dot = s => s.endsWith('.') ? s : s + '.'; // « 24 déc. » porte déjà son point, « 24 mai » non
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -104,7 +105,7 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
 /* ---------- État d'écran ---------- */
 // Une seule chose par écran : le détail est sur une page à part, à un toucher. #repas est un onglet, #repas/menu une de ses pages
 const TABS = [['jour', 'Jour', 'M2.5 19.5l6.7-11 3.9 6.2 2.6-3.7 5.8 8.5zM17.4 3.9a1.9 1.9 0 100 3.8 1.9 1.9 0 000-3.8'], ['seance', 'Séance', 'M6.5 12h11M6.5 6v12M17.5 6v12M3.2 9v6M20.8 9v6'], ['repas', 'Repas', 'M5 3v5.5a3 3 0 006 0V3M8 3v18M17.5 21v-7.5h-3.2C14 8.5 15 4.5 17.5 3z'], ['corps', 'Corps', 'M6 3.5h12A2.5 2.5 0 0120.5 6v12a2.5 2.5 0 01-2.5 2.5H6A2.5 2.5 0 013.5 18V6A2.5 2.5 0 016 3.5zM7.5 10.5a4.6 4.6 0 019 0zM12 10.5l1.5-2.7']];
-const PAGES = { jour: ['conseils'], seance: ['go', 'bilan', 'programme', 'historique'], repas: ['semaine', 'mois', 'noter', 'menu', 'cible'], corps: ['bilan', 'pesee', 'mois', 'objectif', 'force'], reglages: ['import', 'profil', 'copie'] };
+const PAGES = { jour: ['conseils'], seance: ['go', 'bilan', 'programme', 'historique'], repas: ['semaine', 'mois', 'noter', 'menu', 'cible'], corps: ['bilan', 'pesee', 'mois', 'objectif', 'force'], reglages: ['sante', 'import', 'profil', 'copie'] };
 const route = () => { const [t, s] = location.hash.slice(1).split('/'); return PAGES[t] ? [t, PAGES[t].includes(s) ? s : ''] : ['jour', '']; }, tab = () => route()[0];
 let X = null, foodDay = null, foodMeal = null, weighDay = null, span = 0, picked = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = 4, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
 let at = null, fix = null, was = route(), from = 'corps', after = null, page = location.hash, week = null, plan3 = null, saved = null, sure = ''; // at : exercice choisi pendant la séance, sinon le premier qui n'est pas fini. fix : série notée que l'on corrige. from : onglet d'où l'on vient. after : à faire une fois la page changée. page : l'adresse affichée. week : semaines en arrière dans le bilan. plan3 : repas dont on montre les trois idées. saved : séance qui vient d'être terminée. sure : valeur étonnante qui attend un deuxième toucher
@@ -469,8 +470,15 @@ const V = {
 
   reglages(x) {
     const ds = measured(x);
-    return `${head('Réglages', 'jour', 'Jour')}<section><div class="rows">${link('reglages/import', 'Importer Santé ou Zepp Life')}${x.t ? link('corps/objectif', 'Objectif', fr(x.road.kg) + ' kg') : ''}${x.p ? link('reglages/profil', 'Mon programme', `${x.p.freq} séances`) : ''}${link('reglages/copie', 'Sauvegarder ou effacer')}</div>
+    return `${head('Réglages', 'jour', 'Jour')}<section><div class="rows">${link('reglages/sante', 'Poids automatique', ui('mail') ? 'Relié' : '')}${link('reglages/import', 'Importer Santé ou Zepp Life')}${x.t ? link('corps/objectif', 'Objectif', fr(x.road.kg) + ' kg') : ''}${x.p ? link('reglages/profil', 'Mon programme', `${x.p.freq} séances`) : ''}${link('reglages/copie', 'Sauvegarder ou effacer')}</div>
       <p class="mute">${ds.length ? `Dernière mesure : ${dot(nice(ds[ds.length - 1]))}` : 'Aucune mesure importée.'} <span id="status">${esc(status)}</span>.</p></section>`;
+  },
+  'reglages/sante'() {
+    const on = ui('mail'), step = (id, n, title, body) => on ? fold(id, title, body) : `<div class="how card"><h2>${n}. ${title}</h2>${body}</div>`, go = `<button class="go" data-a="mail"${mailing ? ' disabled' : ''}>${on ? 'Vérifier maintenant' : 'Relier Gmail'}</button>`, said = `<p id="mailsaid" role="status">${mailSaid ? `<b>${esc(mailSaid)}</b>` : ''}</p>`;
+    return glue(`${head('Poids automatique', 'reglages', 'Réglages')}<section><p>${on ? 'Relié. L’app cherche ta pesée dans Gmail à chaque ouverture.' : 'Tu te pèses, ton iPhone t’envoie ton poids par e-mail, l’app le note.'}</p>${on ? said + go : ''}
+      <div class="${on ? 'rows' : ''}">${step('ms-1', 1, 'Crée le raccourci', '<ol><li>App Raccourcis, touche « + ».</li><li>Ajoute l’action « Rechercher des échantillons de l’app Santé ». Type : Poids. Trier par : Date de début, le plus récent d’abord. Limiter : 1.</li><li>Ajoute l’action « Envoyer un e-mail ». Destinataire : ton adresse Gmail. Message : ok.</li><li>Déplie cette action. Dans « Objet », écris <b>Coach muscu poids</b>, un espace, la variable Échantillons de santé, un espace, puis la même variable.</li><li>Touche la première variable et choisis « Valeur ». Touche la seconde et choisis « Date de début ».</li><li>Coupe l’option qui affiche l’e-mail avant l’envoi.</li><li>Lance le raccourci une fois et accepte ce que l’iPhone demande.</li></ol>')}
+      ${step('ms-2', 2, 'Fais-le partir tout seul', '<ol><li>Raccourcis, onglet Automatisation, « + », puis App.</li><li>Choisis Zepp Life, coche « Est fermée » et décoche « Est ouverte ».</li><li>Choisis « Exécuter immédiatement », puis ton raccourci.</li></ol>')}</div>
+      ${on ? '<button class="txt" data-a="unmail">Ne plus relier</button>' : `<div class="how card"><h2>3. Relie Gmail</h2><p>Claude te demande ton accord. L’app cherche seulement les e-mails « Coach muscu » et n’y touche pas.</p>${said}${go}</div>`}</section>`);
   },
   'reglages/import'(x) {
     const first = measured(x).length < 3, steps = (id, title, body) => first ? `<div class="how card"><h2>${title}</h2>${body}</div>` : fold(id, title, body); // en clair tant que rien n'est importé
@@ -792,6 +800,32 @@ function imported(r) {
   if (!made) toast('Import terminé');
 }
 
+/* ---------- Pesée envoyée par le raccourci de l'iPhone ---------- */
+// L'app interroge Gmail elle-même, sans passer par Claude : cela n'entame pas la limite d'utilisation. Elle cherche un seul objet, et ne modifie rien dans la boîte
+const MAIL = { query: 'subject:"Coach muscu" newer_than:30d', pageSize: 40 }, DENIED = ['consent_denied', 'not_in_manifest'], NOMAIL = [...DENIED, 'not_granted', 'consent_required', 'cancelled'], CUT = ['server_not_connected', 'needs_reauth'], HELD = ['approval_required', 'blocked_by_policy'];
+let mailAt = 0, mailing = false, mailSaid = '';
+const noWeigh = d => { const k = mk('body-', d), { t, ...old } = days()[d], { w, bf, mm, vf, ...rest } = old; put(k, d, { ...rest, x: 1 }); return () => put(k, d, old); }; // rend de quoi annuler
+async function readMail(asked) { // asked : par le bouton. Sinon à l'ouverture, au plus toutes les dix minutes, et jamais avant d'avoir reçu les données du compte
+  if (mailing || !asked && (!ui('mail') || !synced || document.hidden || Date.now() - mailAt < 6e5)) return;
+  if (!synced) { mailSaid = window.claude?.use && !solo ? 'Tes données arrivent. Réessaie dans un instant.' : 'Ça ne marche que dans l’app ouverte depuis Claude.'; return render(); }
+  mailing = true; mailAt = Date.now(); if (asked) { mailSaid = 'Recherche dans Gmail…'; render(); }
+  try {
+    const mcp = await claude.use('mcp'); if (!mcp) throw { code: 'not_granted' };
+    const r = await mcp.callTool('Gmail', 'search_threads', MAIL), got = Imports.parseMails(r?.payload ?? r, C.iso(new Date())), had = days(), day = d => d === today() ? 'aujourd’hui' : nice(d);
+    if (asked || ui('mail')) { // coupé pendant la recherche : rien ne se note
+      if (!ui('mail')) setUi('mail', { on: 1 });
+      const all = Object.keys(got.days).sort(), last = all[all.length - 1], l = all.filter(d => !had[d]?.w && !had[d]?.x); // un poids déjà noté, corrigé ou supprimé à la main reste tel quel
+      addDays(Object.fromEntries(l.map(d => [d, got.days[d]]))); ready();
+      mailSaid = l.length > 1 ? `${l.length} pesées notées.` : l.length ? dot(`Noté : ${fr(got.days[l[0]].w)} kg, ${day(l[0])}`) : last ? dot(`Rien de nouveau. Dernière reçue : ${fr(got.days[last].w)} kg, ${day(last)}`) : got.bare ? 'E-mail reçu, mais sans la date : ajoute un espace puis « Date de début » dans l’objet.' : got.n ? 'E-mail reçu, mais sans poids : vérifie la variable « Valeur » dans l’objet.' : 'Relié. Aucun e-mail du raccourci pour l’instant : lance-le une fois, puis vérifie.';
+      if (l.length) toast(reached(l) || (l.length > 1 ? `${l.length} pesées reçues de Santé` : `Pesée reçue de Santé : ${fr(got.days[l[0]].w)} kg`), () => l.forEach(d => days()[d]?.w === got.days[d].w && noWeigh(d)));
+    }
+  } catch (e) {
+    if (DENIED.includes(e?.code) && ui('mail')) { drop('mail'); if (!asked) toast('Poids automatique arrêté : Gmail n’est plus autorisé'); } // accès retiré : ne plus rien demander tout seul, mais le dire
+    mailSaid = NOMAIL.includes(e?.code) ? 'Gmail n’est pas autorisé. Touche « ••• » tout en haut, « Plus », « Autorisations » (ou « Permissions »), active Gmail, puis touche encore ce bouton.' : CUT.includes(e?.code) ? 'Gmail n’est plus relié à Claude : reconnecte-le dans les réglages de Claude, rubrique Connecteurs.' : HELD.includes(e?.code) ? 'Claude bloque cette recherche : autorise Gmail dans les réglages de Claude, rubrique Connecteurs.' : 'Gmail ne répond pas. Réessaie plus tard.';
+  }
+  mailing = false; asked && ui('mail') ? render(true) : soft();
+}
+
 /* ---------- Actions ---------- */
 const AIERR = {
   not_granted: 'Claude n’est pas autorisé sur cette page. Recharge-la pour pouvoir l’autoriser.',
@@ -806,6 +840,7 @@ const copy = async (text, ok) => { try { await navigator.clipboard.writeText(tex
 let onto = null; // la carte qui attend une image de plus, ou 'joint' : le message en cours
 const pick = id => { const e = $(id); e.value = ''; e.click(); }; // ouvre l'appareil photo ou la photothèque
 const ACT = {
+  mail() { readMail(true); }, unmail() { const old = ui('mail'); drop('mail'); mailSaid = ''; render(true); toast('L’app ne cherche plus dans Gmail', () => setUi('mail', { on: old.on })); },
   pics() { onto = null; pick('pics'); }, clip() { onto = 'joint'; pick('pics'); }, scale() { pick('scale'); },
   undo() { undo?.(); $('toast').className = ''; render(); },
   norest() { restT = null; render(); }, more() { restT = Math.max(restT, Date.now()) + 30000; restAll = Math.max(restAll, restT - Date.now()); tick(); hold(); },
@@ -903,7 +938,7 @@ document.addEventListener('click', e => {
   else if (D.none) { const s = shotOf(D.none), l = kept(s), off = (s.off || []).filter(q => !meals()[q.id]); l.forEach(q => unlog(q.id)); off.forEach(relog); shut(s); toast(off.length ? 'Tout est comme avant ce message' : spread(l).length > 1 ? 'Repas retirés' : 'Repas retiré', () => { l.forEach(relog); off.forEach(q => unlog(q.id)); }); }
   if (D.never) { const no = profile().no || []; setProfile({ no: [...no, D.never] }); render(); toast(`${D.never} : plus dans tes idées`, () => setProfile({ no })); }
   if (D.back) { setProfile({ no: profile().no.filter(n => n !== D.back) }); render(); }
-  if (D.delw) { const d = D.delw, k = mk('body-', d), { t, ...old } = days()[d], { w, bf, mm, vf, ...rest } = old; put(k, d, { ...rest, x: 1 }); render(); toast('Pesée supprimée, un nouvel import ne la ramènera pas', () => put(k, d, old)); }
+  if (D.delw) { const back = noWeigh(D.delw); render(); toast('Pesée supprimée, un nouvel import ne la ramènera pas', back); }
   if (D.food) { food = found[D.food]; render(true); $('f-g').select(); $('f-g').focus(); }
   if (D.new) { food = fresh($('f-n').value); render(true); $('f-kcal').focus(); }
   if (D.span) { span += +D.span; picked = null; return render(); } if (D.bar) { picked = picked === D.bar ? null : D.bar; return render(); }
@@ -1020,7 +1055,7 @@ document.addEventListener('touchstart', e => { // tout l'écran : pendant que le
 }, { passive: true });
 addEventListener('hashchange', () => { if (page !== location.hash) turned(); }); addEventListener('resize', draw); addEventListener('online', flush);
 document.addEventListener('click', awake); // après l'autre écouteur : la page est déjà la nouvelle
-document.addEventListener('visibilitychange', () => { flush(); if (!document.hidden && shown !== today()) soft(); }); // écran verrouillé : la saisie part tout de suite ; page rouverte le lendemain : la date suit
+document.addEventListener('visibilitychange', () => { flush(); if (!document.hidden && shown !== today()) soft(); readMail(); }); // écran verrouillé : la saisie part tout de suite ; page rouverte le lendemain : la date suit
 addEventListener('pagehide', flush);
 
 /* ---------- Démarrage ---------- */
@@ -1046,7 +1081,7 @@ if (window.claude?.use) {
         clearTimeout(slow); late = false;
         for (const k of cut) if (store[k]) dirty.add(k); else if (seen.has(k)) remote?.doc(k).delete().catch(() => {});
         if (!synced) for (const k in store) if (!seen.has(k)) dirty.add(k);
-        synced = true; if (ready()) ch = true; if (!dirty.size) showStatus('Synchronisé avec ton compte Claude'); flush();
+        synced = true; if (ready()) ch = true; if (!dirty.size) showStatus('Synchronisé avec ton compte Claude'); flush(); readMail();
       }
       if (sure || profile()) loading = false; if (ch || was && !loading) soft();
     }, () => alone('Synchronisation indisponible, données gardées sur cet appareil'));

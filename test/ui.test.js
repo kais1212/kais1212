@@ -7,7 +7,7 @@ const list = [], ui = (name, fn) => list.push([name, fn]); // lancés plusieurs 
 
 /* ---------- Faux compte Claude, partagé entre appareils ---------- */
 function server(docs = {}) {
-  const s = { docs, pages: new Set(), writes: [], busy: new Set(), fail: () => null, clash: 0, delay: 30, cache: null, off: false, sample: null };
+  const s = { docs, pages: new Set(), writes: [], busy: new Set(), fail: () => null, clash: 0, delay: 30, cache: null, off: false, sample: null, mail: null };
   s.list = () => Object.entries(docs).map(([id, data]) => ({ id, data }));
   s.push = async () => { if (!s.off) for (const p of s.pages) await p.evaluate(l => window.__push?.(l, false), s.list()).catch(() => {}); };
   s.join = async p => {
@@ -18,7 +18,8 @@ function server(docs = {}) {
     });
     await p.exposeFunction('__del', id => { delete docs[id]; s.writes.push('-' + id); setTimeout(s.push, 5); });
     await p.exposeFunction('__first', async () => { while (s.off) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, s.delay)); return s.list(); });
-    await p.addInitScript(({ cache, sample, none }) => {
+    await p.exposeFunction('__gmail', async (...q) => { (s.asked ??= []).push(q); const r = typeof s.mail === 'function' ? await s.mail() : s.mail; return Array.isArray(r) ? { payload: r.length ? { threads: r.map((subject, i) => ({ id: 't' + i, messageCount: 1, messages: [{ id: 'm' + i, subject, snippet: 'ok' }] })) } : {} } : r; }); // s.mail : les objets trouvés, ou une erreur
+    await p.addInitScript(({ cache, sample, none, mail }) => {
       const freeze = o => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; }, subs = [];
       const snap = (l, fromCache) => ({ metadata: { fromCache, hasPendingWrites: false }, docs: l.map(({ id, data }) => ({ id, exists: true, data: () => freeze(structuredClone(data)) })) });
       window.__push = (l, c) => subs.forEach(f => f(snap(l, c))); window.__calls = [];
@@ -28,8 +29,8 @@ function server(docs = {}) {
         const im = o?.images || [], l = sample.replies, r = l?.length > 1 ? l.shift() : l?.[0] || sample; const at = {}; window.__im = im; __calls.push(at); Object.assign(at, { q, cache: o?.cache, images: im.length, type: im[0] instanceof Blob ? im[0].type : '', size: im[0]?.size }); at.sizes = await Promise.all(im.map(async b => { const i = await createImageBitmap(b); return i.width + 'x' + i.height; }));
         await new Promise((ok, no) => { const t = setTimeout(ok, r.wait || 0); o?.signal?.addEventListener('abort', () => { clearTimeout(t); no({ code: 'cancelled' }); }); }); if (r.error) throw { code: r.error, message: 'x', text: r.text }; return structuredClone(r.json);
       };
-      window.claude = { hot: { snapshot: f => window.__keep = f, ready: f => f(window.__hot?.data) }, use: async n => none ? null : ({ db, user: { id: async () => 'u1' }, sample: sample ? ask : null })[n] ?? null };
-    }, { cache: s.cache, sample: s.sample, none: s.none });
+      window.claude = { hot: { snapshot: f => window.__keep = f, ready: f => f(window.__hot?.data) }, use: async n => none ? null : ({ db, user: { id: async () => 'u1' }, sample: sample ? ask : null, mcp: mail ? { callTool: async (...q) => { const r = await __gmail(...q); if (r.code) throw r; return r; } } : null })[n] ?? null };
+    }, { cache: s.cache, sample: s.sample, none: s.none, mail: !!s.mail });
   };
   return s;
 }
@@ -71,7 +72,7 @@ async function capture(p, taken = '') { // PNG haut comme un écran d'iPhone, av
 const plate = (note = '', ...l) => ({ json: { items: l.map(([n, g, kcal = 0, p = 0, c = 0, f = 0]) => ({ n, cm2: g, d: 1, g, kcal, p, c, f })), note } }), foods = async (p, k = 'food-2026-12') => (await stored(p, k)).map(f => [f.n, f.g, f.d, f.m]);
 const heard = (note, ...l) => ({ json: { items: l.map(([repas, n, g, o]) => ({ repas, n, g, kcal: 0, p: 0, c: 0, f: 0, ...o })), enleve: [], note } }); // réponse à un message dit : [repas, aliment, grammes, le reste]
 const tell = async (p, t) => { await go(p, 'repas/noter'); await p.waitForSelector('#ai-t'); await p.fill('#ai-t', t); await p.click('#fai .go'); await on(p, 'repas'); await ready(p); };
-const PAGES = ['jour', 'jour/conseils', 'seance', 'seance/go', 'seance/bilan', 'seance/programme', 'seance/historique', 'repas', 'repas/semaine', 'repas/mois', 'repas/noter', 'repas/menu', 'repas/cible', 'corps', 'corps/bilan', 'corps/pesee', 'corps/mois', 'corps/objectif', 'corps/force', 'reglages', 'reglages/import', 'reglages/profil', 'reglages/copie'];
+const PAGES = ['jour', 'jour/conseils', 'seance', 'seance/go', 'seance/bilan', 'seance/programme', 'seance/historique', 'repas', 'repas/semaine', 'repas/mois', 'repas/noter', 'repas/menu', 'repas/cible', 'corps', 'corps/bilan', 'corps/pesee', 'corps/mois', 'corps/objectif', 'corps/force', 'reglages', 'reglages/sante', 'reglages/import', 'reglages/profil', 'reglages/copie'];
 const calm = p => p.clock.fastForward(400); // un vrai doigt ne valide pas deux séries en moins d'une demi-seconde : l'app l'ignorerait
 const set = async (p, kg, reps) => { if (kg != null) await p.fill('.act [id^=kg-]', String(kg)); if (reps != null) await p.fill('.act [id^=reps-]', String(reps)); await calm(p); await p.click('[data-done]'); }; // une série, comme à la salle
 const finish = async (p, w = 60) => { let n = 0; for (; n < 60 && await p.evaluate(w => { const b = document.querySelector('[data-done]'), f = document.querySelector('.step.new input'); if (f) { f.value = w; f.dispatchEvent(new Event('input', { bubbles: true })); } b?.click(); return !!b; }, String(w)); n++) await calm(p); return n; }; // toute la séance, les charges connues telles que proposées
@@ -80,6 +81,33 @@ const end = async p => { await go(p, 'seance'); await p.click('[data-at=tap]:not
 const apart = async p => { const size = p.viewportSize(); for (const width of [320, 360, 390, 440, 900]) { await p.setViewportSize({ width, height: 800 }); const [text, disc] = await p.evaluate(() => { const g = document.createRange(); return [Math.max(...[...document.querySelectorAll('.train h2,.train p')].map(e => { g.selectNodeContents(e); return g.getBoundingClientRect().right; })), Math.min(...[...document.querySelectorAll('.train .art rect')].filter(e => /^#(?!fff$)/.test(e.getAttribute('fill'))).map(e => e.getBoundingClientRect().left))]; }); A.ok(text < disc - 8, `${width} px : texte jusqu’à ${Math.round(text)}, disque à ${Math.round(disc)}`); } await p.setViewportSize(size); }; // sur « Jour », le texte de la séance ne passe jamais sur la barre
 const unfold = p => p.evaluate(() => document.querySelectorAll('[id^=i-]').forEach(d => d.open = true)); // les idées du jour, dépliées
 const noted = async (p, ...n) => { for (const k of n) if (k < 4) await p.locator(`#m-${k}`).evaluate(e => e.open = true); else if (await p.getAttribute(`[data-tile="${k}"]`, 'aria-expanded') === 'false') await p.click(`[data-tile="${k}"]`); }, line = i => i < 4 ? `#m-${i} summary` : `[data-tile="${i}"]`; // un repas se déplie ; l'alcool, le café et le shaker sont trois tuiles, une ouverte à la fois
+
+/* ---------- Pesée reçue par e-mail ---------- */
+ui('poids automatique : relier Gmail, puis chaque ouverture note la pesée du raccourci', async () => {
+  const c = await device(), srv = server(account()); srv.mail = []; let p = await open(c, { srv }); await hub(p); A.equal(srv.asked, undefined); // rien n'est demandé tant que ce n'est pas relié
+  await p.click('.ico[href="#reglages"]'); await on(p, 'reglages'); await p.click('main a[href="#reglages/sante"]'); await on(p, 'reglages/sante'); A.equal(await p.locator('.how ol').count(), 2); await p.click('[data-a=mail]'); await p.waitForFunction(() => /Aucun e-mail/.test(document.querySelector('#mailsaid')?.textContent));
+  A.deepEqual(srv.asked, [['Gmail', 'search_threads', { query: 'subject:"Coach muscu" newer_than:30d', pageSize: 40 }]]); // une seule recherche, limitée à l'objet du raccourci
+  srv.mail = ['Coach muscu poids 81,4 kg 24 déc. 2026 à 08:15', 'Coach muscu poids 79 kg 23 déc. 2026 à 08:00']; await p.click('[data-a=mail]'); await p.waitForFunction(() => /Noté/.test(document.querySelector('#mailsaid').textContent)); A.match(await txt(p, '#mailsaid'), /^Noté : 81,4 kg, aujourd’hui\.$/); A.match(await toast(p), /Pesée reçue de Santé : 81,4 kg/);
+  const body = async () => Object.fromEntries(Object.entries(JSON.parse(await p.evaluate(() => localStorage['coach:d:body-2026-12']))).map(([d, { t, ...o }]) => [d, o])); A.deepEqual(await body(), { '2026-12-23': { w: 82, bf: 21 }, '2026-12-24': { w: 81.4 } }); // un poids déjà noté reste
+  await p.click('[data-a=mail]'); await p.waitForFunction(() => /Rien de nouveau/.test(document.querySelector('#mailsaid').textContent)); await go(p, 'reglages'); A.match(await txt(p, 'main a[href="#reglages/sante"]'), /Relié/); await p.waitForTimeout(200); A.deepEqual(p.errors, []); await p.close();
+  srv.mail = ['Coach muscu poids 81 kg 25 déc. 2026 à 08:15', ...srv.mail]; p = await open(c, { srv, time: '2026-12-25T09:00:00' }); await p.waitForFunction(() => /81 kg/.test(document.querySelector('#toast').textContent.replace(/\u00a0/g, ' '))); A.match(await txt(p, 'h1'), /^81\s*kg$/); const n = srv.asked.length; // tout seul, le lendemain
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(100); A.equal(srv.asked.length, n); await p.clock.fastForward(11 * 6e4); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(150); A.equal(srv.asked.length, n + 1); // pas plus d'une fois toutes les dix minutes
+  await go(p, 'reglages/sante'); await p.click('[data-a=unmail]'); await p.waitForSelector('.how'); await p.clock.fastForward(11 * 6e4); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(150); A.equal(srv.asked.length, n + 1); A.equal(await p.evaluate(() => (window.__calls || []).length), 0); A.deepEqual(p.errors, []); await c.close(); // Claude n'est jamais appelé
+});
+ui('poids automatique : « Annuler », pesée supprimée ou corrigée, l’e-mail ne la ramène pas', async () => {
+  const docs = account(); docs.ui = { items: { mail: { on: 1, t: 5 } } }; docs['body-2026-12'].items['2026-12-22'] = { t: 5, x: 1, steps: 9000 }; const srv = server(docs), c = await device(); srv.mail = ['Coach muscu poids 90 kg 23 déc. 2026 à 08:00', 'Coach muscu poids 85 kg 22 déc. 2026 à 08:00', 'Coach muscu poids 81,4 kg 24 déc. 2026 à 08:15'];
+  const p = await open(c, { srv }), day = d => p.evaluate(d => { const { t, ...o } = JSON.parse(localStorage['coach:d:body-2026-12'])[d]; return o; }, d); await p.waitForFunction(() => /Pesée reçue/.test(document.querySelector('#toast').textContent)); A.deepEqual([await day('2026-12-22'), await day('2026-12-23'), await day('2026-12-24')], [{ x: 1, steps: 9000 }, { w: 82, bf: 21 }, { w: 81.4 }]);
+  await p.click('#toast [data-a=undo]'); A.deepEqual(await day('2026-12-24'), { x: 1 }); await go(p, 'reglages/sante'); await p.click('[data-a=mail]'); await p.waitForFunction(() => /Rien de nouveau/.test(document.querySelector('#mailsaid').textContent)); A.deepEqual(await day('2026-12-24'), { x: 1 });
+  await go(p, 'corps/pesee'); await p.fill('#b-w', '81,9'); await p.click('#fbody .go'); await go(p, 'reglages/sante'); await p.click('[data-a=mail]'); await p.waitForFunction(() => /Rien de nouveau/.test(document.querySelector('#mailsaid').textContent)); A.deepEqual(await day('2026-12-24'), { w: 81.9 }); A.deepEqual(p.errors, []); await c.close();
+});
+ui('poids automatique : refus, Gmail débranché, panne, e-mail incomplet, app hors de Claude', async () => {
+  const c = await device(), srv = server(account()); srv.mail = { code: 'consent_denied', message: 'x' }; let p = await open(c, { srv, hash: '#reglages/sante' }); await p.waitForSelector('[data-a=mail]'); const said = async re => { await p.waitForFunction(re => new RegExp(re).test(document.querySelector('#mailsaid')?.textContent), re); };
+  const tap = async (mail, re) => { srv.mail = mail; await p.click('[data-a=mail]'); await said(re); }; await p.waitForFunction(() => localStorage['coach:d:body-2026-12']); await tap(srv.mail, 'pas autorisé'); A.equal(await p.locator('.how').count(), 3); // toujours pas relié
+  await tap({ code: 'not_in_manifest' }, 'pas autorisé'); await tap({ code: 'server_not_connected' }, 'reconnecte-le'); await tap({ code: 'approval_required' }, 'autorise Gmail'); await tap({ code: 'upstream_error' }, 'ne répond pas'); await tap(['Coach muscu poids 81 kg'], 'sans la date'); await tap(['Coach muscu poids'], 'sans poids'); await tap({ payload: 'illisible' }, 'Aucun e-mail'); await tap({ code: 'needs_reauth' }, 'reconnecte-le'); A.equal(await p.locator('.how').count(), 0); // une panne ne débranche pas
+  A.deepEqual((await stored(p, 'body-2026-12')).map(q => q.w), [82]); await p.waitForTimeout(200); A.deepEqual(p.errors, []); await p.close();
+  srv.mail = { code: 'not_in_manifest' }; p = await open(c, { srv }); await p.waitForFunction(() => /arrêté/.test(document.querySelector('#toast').textContent)); const n = srv.asked.length; await p.waitForTimeout(200); await p.close(); p = await open(c, { srv }); await p.waitForSelector('.hero'); await p.waitForTimeout(300); A.equal(srv.asked.length, n); await p.close(); // accès retiré : dit une fois, puis plus rien
+  p = await open(await device(), { hash: '#reglages/sante' }); await p.click('[data-a=mail]'); await said('depuis Claude'); A.deepEqual(p.errors, []); await p.context().close(); await c.close();
+});
 
 /* ---------- Premier usage, séance ---------- */
 ui('premier usage : profil, objectif, programme', async () => {

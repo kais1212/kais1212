@@ -283,6 +283,23 @@ const Imports = (() => {
     return Object.keys(o).length && day <= max ? { [day]: o } : {};
   }
 
-  return { read, healthParser, parseZepp, parseQuick };
+  /* ---------- E-mails du raccourci « Santé vers Gmail » ---------- */
+  // Objet attendu : « Coach muscu poids 81,4 kg 27 déc. 2026 à 08:15 ». La date est celle de la pesée, pas celle de l'e-mail : un vieux poids renvoyé ne passe jamais pour celui du jour
+  const MONTHS = ['janv', 'fevr', 'mars', 'avr', 'mai', 'juin', 'juil', 'aout', 'sept', 'oct', 'nov', 'dec'];
+  function parseMails(found, max) { // found : la réponse de Gmail. bare : poids reçus sans date
+    const o = { n: 0, bare: 0, days: {} }, first = {}, mails = [], two = s => s.padStart(2, '0');
+    (function walk(q) { if (!q || typeof q !== 'object') return; if (typeof q.subject === 'string') mails.push(q); Object.values(q).forEach(walk); })(found);
+    for (const m of mails) {
+      if (!/coach\s+muscu/.test(C.norm(m.subject))) continue; o.n++;
+      const s = C.norm(`${m.subject} ${typeof m.snippet === 'string' ? m.snippet : ''}`), k = /\bpoids\D{0,12}(\d{2,3}(?:[.,]\d+)?)(?!\d)/.exec(s), w = k && C.r1(C.num(k[1])); if (!k || w < 30 || w > 300) continue;
+      const t = s.slice(k.index + k[0].length), a = /\b(\d{1,2})(?:er)?\s+(janv|fevr|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)[a-z]*\.?\s+(20\d\d)/.exec(t), b = /\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/.exec(t), c = /\b(20\d\d)-(\d\d)-(\d\d)/.exec(t);
+      const d = a ? `${a[3]}-${two(String(MONTHS.indexOf(a[2]) + 1))}-${two(a[1])}` : b ? `${b[3]}-${two(b[2])}-${two(b[1])}` : c ? c[0] : null; if (!d) { o.bare++; continue; }
+      let real = false; try { real = C.addDays(d, 0) === d && d <= max; } catch {} if (!real) continue;
+      const h = /\b(\d{1,2})[:h](\d\d)\b/.exec(t), at = h ? h[1] * 60 + +h[2] : 1440; if (first[d] <= at) continue; first[d] = at; o.days[d] = { w }; // première pesée du jour, comme pour Zepp Life
+    }
+    return o;
+  }
+
+  return { read, healthParser, parseZepp, parseQuick, parseMails };
 })();
 if (typeof module !== 'undefined') module.exports = Imports;

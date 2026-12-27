@@ -18,6 +18,7 @@ Chaque page a son adresse (`#repas/menu`) : le retour du téléphone marche, et 
 ## Ce que fait l'app
 
 - **Import** : export Santé (`.zip` ou `.xml`), archive Zepp Life protégée par mot de passe ou son fichier `BODY…csv`, texte d'un Raccourci iOS, saisie manuelle. Tout est lu sur l'appareil, 24 derniers mois. Si le fichier contient les pesées de plusieurs personnes, l'app demande laquelle est la bonne.
+- **Poids automatique** (`#reglages/sante`) : un raccourci iPhone envoie la dernière pesée de Santé par e-mail (« Coach muscu poids 81,4 kg 27 déc. 2026 à 08:15 » dans l'objet) ; l'app la cherche dans Gmail à l'ouverture, au plus toutes les dix minutes, avec la capacité `mcp` de claude.ai (serveur Gmail, outil `search_threads` seulement). Aucun appel à Claude, rien n'est écrit dans la boîte. Seul un jour sans pesée est rempli : un poids noté, corrigé ou supprimé à la main reste tel quel. Sans date dans l'objet, rien n'est noté.
 - **Une seule action** : « Jour » choisit ce qu'il y a à faire maintenant, selon l'heure, la séance et les repas notés : reprendre une séance commencée, noter le repas passé, partir s'entraîner à l'heure habituelle, lire le bilan le lundi. « Plus tard » passe à la suivante. Quand il n'y a plus rien, l'app le dit.
 - **Ce qu'il manque** : « Il te manque 85 g de protéines, voici 3 dîners ». Les idées sont calculées sur ce qui reste vraiment, et partent toutes les trois d'une source de protéines, d'un féculent ou d'un fruit différents.
 - **Repas habituel** : deux touchers au plus. L'app propose ce qui revient le plus souvent à ce repas, sinon celui de la veille.
@@ -66,7 +67,7 @@ Exercise data by [RepDB (repdb.co)](https://repdb.co). Dessins recadrés, rédui
 
 ## Limites
 
-- Une page web ne peut pas lire Santé directement : il faut importer un fichier ou coller le texte d'un Raccourci.
+- Une page web ne peut pas lire Santé directement : il faut importer un fichier, coller le texte d'un Raccourci, ou recevoir le poids par e-mail (« Poids automatique »). Ce dernier chemin ne transporte que le poids : le gras et le muscle viennent d'une capture ou d'un export Zepp Life, et les pas lus le matin seraient partiels, donc faux dans le calcul des calories.
 - Imports vérifiés avec un vrai export Santé et un vrai export Zepp Life ; les fichiers de test, eux, sont fabriqués. `muscleRate` est lu en kg, ou en % si la valeur ne peut pas être en kg.
 - Zepp Life n'envoie rien tout seul à une page web : entre deux imports, une capture de son écran suffit. La lecture a été essayée avec de vraies réponses de Claude, sur des écrans dessinés pour l'essai.
 - La voix passe par la dictée du clavier : une page ouverte dans claude.ai n'a pas accès au micro de l'iPhone. Le rangement a été essayé avec de vraies réponses de Claude, sur 52 messages inventés (journées entières, oublis, corrections, boissons, jours passés).
