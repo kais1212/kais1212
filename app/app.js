@@ -76,11 +76,18 @@ const slotOf = m => { if (m.m != null) return m.m; const h = new Date(m.at); ret
 const rowOf = q => q.cup ? 4 + q.cup : C.booze(q.n) ? 4 : slotOf(q), eats = (d, i) => mealsOf(d).filter(q => rowOf(q) === i); // les lignes de « Repas » : les quatre repas, puis l'alcool (4), le café (5) et le shaker (6). cup : touché sur la ligne du café (1) ou du shaker (2), il y reste
 const apart = q => rowOf(q) > 3 || q.n === 'Pop-corn' && slotOf(q) === 3; // compte dans la journée, sans prendre la place d'un repas : après un bol de pop-corn, le dîner reste à noter
 const latest = () => once('latest', () => [...new Map(Object.values(meals()).filter(q => !q.cup).sort((a, b) => a.at - b.at).map(q => [q.n, q])).values()].reverse().sort((a, b) => b.at - a.at)); // dernière fois que chaque aliment a été noté
-function habits() { // ce qui se reprend d'un toucher : ses derniers repas entiers, puis ce qu'il a pris seul. Les ingrédients d'une salade ne se proposent pas un par un
+const habits = () => once('habits', () => { // ce qui se reprend d'un toucher : ses derniers repas entiers, puis ce qu'il a pris seul. Les ingrédients d'une salade ne se proposent pas un par un
   const sets = {}; for (const q of Object.values(meals())) if (!apart(q)) (sets[q.d + slotOf(q)] ??= []).push(q);
   const all = Object.values(sets), alone = new Set(all.filter(l => l.length < 3).flat().map(q => q.n)), last = {}; for (const k of Object.keys(sets).sort()) if (sets[k].length > 2) last[sets[k].map(q => q.n).sort().join()] = k; // le même repas, une seule fois
   const dishes = Object.values(last).sort().reverse().slice(0, 2); return { sets, dishes, recent: latest().filter(q => q.kcal >= 80 && alone.has(q.n) && !C.booze(q.n)).slice(0, 5 - dishes.length) };
+});
+const named = l => { const a = [...l].sort((a, b) => b.kcal - a.kcal).slice(0, 3).map(q => { const n = plain(q.n); return n[0].toLowerCase() + n.slice(1); }).join(', '); return cap(a).replace(/ %/g, '\u00a0%') + (l.length > 3 ? '…' : ''); }; // un repas, par ce qui y pèse le plus
+function again(m, d, n = 2) { // ce qu'il prend d'habitude à ce moment : le plus fréquent d'abord, puis celui de la veille
+  const { sets } = habits(), l = C.usual(sets, m, d).filter(q => C.total(sets[q.k]).kcal >= 100).map(q => ({ ...q, eve: q.k.startsWith(C.addDays(d, -1)) })), eve = l.find(q => q.eve);
+  return [...new Set([l[0], eve, l[1]])].filter(Boolean).slice(0, n);
 }
+const same = ({ k, n, eve }, m) => { const l = habits().sets[k]; return `<button class="line same" data-same="${k}" data-in="${m}">${svg(I.redo)}<span>${esc(named(l))}<small>${n > 1 ? 'Comme d’habitude' : eve ? tab() === 'jour' || fday() === today() ? 'Comme hier' : 'Comme la veille' : cap(nice(k.slice(0, 10)))}</small></span><small>${fr(C.total(l).kcal, 0)} kcal</small></button>`; };
+const noted = (d, i) => C.total(eats(d, i).filter(q => !apart(q))).kcal > SIP; // ce repas est-il noté ? Un café ou un bol de pop-corn n'y suffisent pas
 const nowSlot = () => foodMeal ?? slotOf({ at: Date.now() }); // le repas ouvert dans la liste, sinon celui de l'heure
 const placed = (t, d, m) => { const w = C.whenIn(t); return { d: w.back ? C.addDays(C.iso(new Date()), -w.back) : d, m: w.m ?? m }; }; // « à midi », « hier soir » : le repas va au moment dit. « Hier » suit le calendrier, même écrit à 1 h du matin
 function addDays(o, manual) { // ajoute des mesures sans effacer les autres du même jour
@@ -97,12 +104,12 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
 /* ---------- État d'écran ---------- */
 // Une seule chose par écran : le détail est sur une page à part, à un toucher. #repas est un onglet, #repas/menu une de ses pages
 const TABS = [['jour', 'Jour', 'M2.5 19.5l6.7-11 3.9 6.2 2.6-3.7 5.8 8.5zM17.4 3.9a1.9 1.9 0 100 3.8 1.9 1.9 0 000-3.8'], ['seance', 'Séance', 'M6.5 12h11M6.5 6v12M17.5 6v12M3.2 9v6M20.8 9v6'], ['repas', 'Repas', 'M5 3v5.5a3 3 0 006 0V3M8 3v18M17.5 21v-7.5h-3.2C14 8.5 15 4.5 17.5 3z'], ['corps', 'Corps', 'M6 3.5h12A2.5 2.5 0 0120.5 6v12a2.5 2.5 0 01-2.5 2.5H6A2.5 2.5 0 013.5 18V6A2.5 2.5 0 016 3.5zM7.5 10.5a4.6 4.6 0 019 0zM12 10.5l1.5-2.7']];
-const PAGES = { jour: ['conseils'], seance: ['go', 'programme', 'historique'], repas: ['semaine', 'mois', 'noter', 'menu', 'cible'], corps: ['pesee', 'mois', 'objectif', 'force'], reglages: ['import', 'profil', 'copie'] };
+const PAGES = { jour: ['conseils'], seance: ['go', 'bilan', 'programme', 'historique'], repas: ['semaine', 'mois', 'noter', 'menu', 'cible'], corps: ['bilan', 'pesee', 'mois', 'objectif', 'force'], reglages: ['import', 'profil', 'copie'] };
 const route = () => { const [t, s] = location.hash.slice(1).split('/'); return PAGES[t] ? [t, PAGES[t].includes(s) ? s : ''] : ['jour', '']; }, tab = () => route()[0];
 let X = null, foodDay = null, foodMeal = null, weighDay = null, span = 0, picked = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = 4, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
-let at = null, fix = null, was = route(), from = 'corps', after = null, page = location.hash; // at : exercice choisi pendant la séance, sinon le premier qui n'est pas fini. fix : série notée que l'on corrige. from : onglet d'où l'on vient. after : à faire une fois la page changée. page : l'adresse affichée
+let at = null, fix = null, was = route(), from = 'corps', after = null, page = location.hash, week = null, plan3 = null, saved = null, sure = ''; // at : exercice choisi pendant la séance, sinon le premier qui n'est pas fini. fix : série notée que l'on corrige. from : onglet d'où l'on vient. after : à faire une fois la page changée. page : l'adresse affichée. week : semaines en arrière dans le bilan. plan3 : repas dont on montre les trois idées. saved : séance qui vient d'être terminée. sure : valeur étonnante qui attend un deuxième toucher
 const opened = new Set(), spot = {};
-function toast(msg, back) { const el = $('toast'); el.innerHTML = `<span>${esc(msg)}</span>${back ? '<button data-a="undo">Annuler</button>' : ''}`; undo = back || null; el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', back ? 8000 : 5000); }
+function toast(msg, back) { const el = $('toast'); el.innerHTML = `<span>${esc(msg)}</span>${back ? '<button data-a="undo">Annuler</button>' : ''}`; undo = back || null; el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', back ? 8000 : Math.max(2500, msg.length * 70)); }
 const goTo = (to, then, now) => { if (location.hash === '#' + to) { render(true); then?.(); } else { after = then; spot[location.hash || '#jour'] = scrollY; location.hash = to; if (now) turned(); } }; // now : tout de suite, sans attendre l'évènement. L'iPhone n'ouvre le clavier que si le champ est choisi dans le geste même
 
 function ctx() {
@@ -120,23 +127,30 @@ function ctx() {
   const light = low?.d === T ? low.on : st.tired.length > 0, raw = ui('s-' + key), draft = begun(key);
   const sd = draft ? draft.d : raw && C.dayOf(raw.t) === T ? raw.d : T; // date de la séance
   const goals = goal === 'seche' ? C.months(aim, st, p.since, T) : null; // ses objectifs du mois
-  return { p, T, dd, st, intake, L, t, road, goals, prog, light, key, extra, draft, sd, s: (light ? C.program(p, goal, T, L, true) : prog).sessions.find(s => s.name === key), eaten: C.total(mealsOf(T)) };
+  return { p, T, dd, st, intake, L, t, road, goals, prog, light, key, extra, draft, sd, week: once('week' + T, () => C.streak(L, me.freq, T)), s: (light ? C.program(p, goal, T, L, true) : prog).sessions.find(s => s.name === key), eaten: C.total(mealsOf(T)) };
 }
-function edit(key, fn, typing) { const v = clone(ui('s-' + key)?.v || {}); fn(v); setUi('s-' + key, { v, d: X.sd }, typing); }
+function edit(key, fn, typing) { const old = ui('s-' + key), v = clone(old?.v || {}); fn(v); const a = old?.a || Object.values(v).some(q => q.ok) && Date.now(); setUi('s-' + key, { v, d: X.sd, ...(a && { a }) }, typing); } // a : l'heure de la première série
 const usual = (v, e, kg, j) => { for (let i = 0; i < j; i++) { const w = v[`${e.id}-${i}`], k = C.num(w?.kg); if (k != null && (w.ok || C.num(w.reps) > 0)) kg = k; } return kg; }; // la charge de la série précédente devient la proposition
-const histOf = (L, name) => L.map(l => { const e = (l.ex || []).find(e => e.n === name); return e && { d: l.d, sets: e.sets, rir: e.rir, deload: l.deload }; }).filter(x => x?.sets?.length);
-const plan = (x, e) => C.nextLoad(e, histOf(x.L, e.name), { deload: x.prog.deload, light: x.light, today: x.T });
+const plan = (x, e) => C.nextLoad(e, C.hist(x.L, e.name), { deload: x.prog.deload, light: x.light, today: x.T });
 const setsOf = (e, v) => { let n = e.sets; while (n < 6 && v[`${e.id}-${n}`]?.ok) n++; return Array.from({ length: n }, (_, j) => v[`${e.id}-${j}`] || {}); }, ended = (e, v) => setsOf(e, v).every(q => q.ok);
 const here = x => { const l = x.s.ex; return at === 'tap' || l.some(e => e.id === at) ? at : l.find(e => !ended(e, x.draft?.v || {}))?.id || 'tap'; };
 const later = (x, id) => { const l = x.s.ex; return l.slice(l.findIndex(e => e.id === id) + 1).find(e => !ended(e, x.draft?.v || {}))?.id; }; // le prochain qui n'est pas fini
 const wrong = (e, kg, reps) => !(reps > 0) ? 'il manque les répétitions' : kg < 0 || kg > 600 || reps > 100 ? `${fr(kg, 2)} kg × ${reps} semble faux` : e.kind !== 'c' && !(kg > 0) ? 'il manque la charge' : '';
+const doubt = (k, msg) => { if (sure === k) { sure = ''; return false; } sure = k; toast(`${msg} Touche encore pour confirmer.`); return true; }; // une valeur étonnante passe, mais au deuxième toucher
+const tops = (L, n) => Math.max(0, ...C.hist(L, n).flatMap(h => h.sets.map(q => q.kg || 0))); // sa plus grosse charge sur un exercice
+function much(e, kg, reps, k) { // très loin de ce qu'il a déjà soulevé : sans doute une virgule oubliée
+  const top = tops(X.L, e.name), big = kg > (top ? Math.max(top * 1.5, top + 15) : { b: 200, d: 60, c: 60 }[e.kind] || 250);
+  return big ? doubt(`${k} ${kg}`, `${fr(kg, 2)} kg ? ${top ? `Ta plus grosse charge ici est ${fr(top, 2)} kg.` : 'C’est très lourd.'}`) : reps > 40 && doubt(`${k} x${reps}`, `${reps} répétitions ?`);
+}
+const near2 = d => !d || d >= C.addDays(today(), -730) || (toast('Cette date est trop ancienne'), false); // une année tapée de travers ne crée pas un mois en 1999
+const load = q => q.kg ? `${fr(q.kg, 2)}\u00a0kg ×\u00a0${q.reps}` : `${q.reps} répétitions`;
 const show = sets => sets.map(q => q.kg ? `${fr(q.kg, 2)}×${q.reps}` : q.reps).join(', ');
 const walked = v => C.num(v.tap?.reps) ?? C.RUN; // les minutes de tapis de la séance en cours
-const lifted = l => `${plural(l.ex.reduce((a, e) => a + e.sets.length, 0), 'série')}${l.run ? ` et ${fr(l.run.min, 0)} min de tapis` : ''}`;
+const worked = l => `${plural(l.ex.reduce((a, e) => a + e.sets.length, 0), 'série')}${l.run ? ` et ${fr(l.run.min, 0)} min de tapis` : ''}`;
 
 /* ---------- Dessins ---------- */
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const I = { back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', down: 'M6 9.5l6 6 6-6', gear: 'M4 8h7M17 8h3M4 16h3M13 16h7M14 5.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6M10 13.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6', cam: 'M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8zM12 10.1a3.6 3.6 0 100 7.2 3.6 3.6 0 000-7.2', pic: 'M7 2.5h10A1.5 1.5 0 0118.5 4v16a1.5 1.5 0 01-1.5 1.5H7A1.5 1.5 0 015.5 20V4A1.5 1.5 0 017 2.5zM5.5 16l4-4 3 3 2-2 4 4M14.5 7.5h.01', pen: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', mic: 'M12 3a3 3 0 00-3 3v5.5a3 3 0 006 0V6a3 3 0 00-3-3zM5.5 11a6.5 6.5 0 0013 0M12 17.5V21M9 21h6', plus: 'M12 5v14M5 12h14', less: 'M5 12h14', ok: 'M5 12.5l4.5 4.5L19 7',
+const I = { back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', down: 'M6 9.5l6 6 6-6', gear: 'M4 8h7M17 8h3M4 16h3M13 16h7M14 5.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6M10 13.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6', cam: 'M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8zM12 10.1a3.6 3.6 0 100 7.2 3.6 3.6 0 000-7.2', pic: 'M7 2.5h10A1.5 1.5 0 0118.5 4v16a1.5 1.5 0 01-1.5 1.5H7A1.5 1.5 0 015.5 20V4A1.5 1.5 0 017 2.5zM5.5 16l4-4 3 3 2-2 4 4M14.5 7.5h.01', pen: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', mic: 'M12 3a3 3 0 00-3 3v5.5a3 3 0 006 0V6a3 3 0 00-3-3zM5.5 11a6.5 6.5 0 0013 0M12 17.5V21M9 21h6', plus: 'M12 5v14M5 12h14', less: 'M5 12h14', ok: 'M5 12.5l4.5 4.5L19 7', redo: 'M4.5 12a7.5 7.5 0 107.5-7.5H7M10 1.5l-3 3 3 3', bars: 'M5 20v-6M12 20V4.5M19 20V10', cup1: 'M7.5 4h9v5.5a4.5 4.5 0 01-9 0zM7.5 6H4.3v.8a3.4 3.4 0 003.4 3.4M16.5 6h3.2v.8a3.4 3.4 0 01-3.4 3.4M12 14v3.5M8.2 20.5h7.6M9.8 20.5a2.2 2.2 0 014.4 0', fire: 'M12 3c.6 3.2 5.5 5.2 5.5 10.2a5.5 5.5 0 01-11 0c0-1.9.8-3.3 1.9-4.4.3 1.4 1 2.2 1.9 2.4C10 8.4 10.2 5.4 12 3z', egg: 'M12 3.5c3.2 0 6 5 6 9.2a6 6 0 01-12 0c0-4.2 2.8-9.2 6-9.2z',
   b: 'M2.5 12h19M6.5 5.5v13M9.7 8v8M17.5 5.5v13M14.3 8v8', d: 'M8.5 12h7M8.5 7v10M15.5 7v10M5 9v6M19 9v6', m: 'M5 3.5h14M6.5 3.5v17M17.5 3.5v17M12 3.5v5M9.5 8.5h5M9.5 12h5M9.5 15.5h5M4 20.5h16', c: 'M3.5 3.5h17M8 3.5v4.2l4 2.8 4-2.8V3.5M12 10.5v5M12 15.5l-2.5 5M12 15.5l2.5 5M12 6.6v.01', tap: 'M3.5 19.5h13l3-13H17M12.3 4.3v.01M11.5 8l-3 2.5 2.8 2.4-1.8 3.6M11.5 8l2.3 2.3h2.2',
   glass: 'M7.5 3.5h9c.7 5.2-.9 9.2-4.5 9.2S6.8 8.7 7.5 3.5zM12 12.7v7.8M8.5 20.5h7', cup: 'M4.5 9.5h11.5v4.5a5 5 0 01-5 5H9.5a5 5 0 01-5-5zM16 11h1.4a2.4 2.4 0 010 4.8H15.6M8.3 3.8v2.4M12.2 3.8v2.4', shake: 'M7 8.5h10l-1.1 10.8a1.4 1.4 0 01-1.4 1.2h-5a1.4 1.4 0 01-1.4-1.2zM8.3 8.5V6h7.4v2.5M10.3 6V3.5h3.4V6M7.5 13.2h3.3',
   meal: ['M3 18.5h18M6.5 14.5a5.5 5.5 0 0111 0M12 3.5v2.7M4.2 8.2l1.9 1.5M19.8 8.2l-1.9 1.5', 'M12 8a4 4 0 100 8 4 4 0 000-8M12 2.5v1.8M12 19.7v1.8M2.5 12h1.8M19.7 12h1.8M5.3 5.3l1.3 1.3M17.4 17.4l1.3 1.3M18.7 5.3l-1.3 1.3M6.6 17.4l-1.3 1.3', 'M12 8c-2-1.6-6.5-1.4-6.5 4 0 4 2.6 8 4.7 8 .8 0 1.1-.4 1.8-.4s1 .4 1.8.4c2.1 0 4.7-4 4.7-8 0-5.4-4.5-5.6-6.5-4zM12 8c0-2 .8-3.6 2.6-4.5', 'M19.5 14.5a8 8 0 11-10-10 6.5 6.5 0 0010 10z'] };
@@ -163,14 +177,17 @@ let hunt; document.addEventListener('error', e => { const f = e.target.src?.matc
 const arc = (id, k, r, w, x, y) => { const n = (Math.min(1, k) * 2 * Math.PI * r).toFixed(1); return `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${w}"/>${k > 0 ? `<circle class="v" data-k="${n}" data-id="${id}" cx="${x}" cy="${y}" r="${r}" fill="none" stroke="url(#ember)" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${n} 999" transform="rotate(-90 ${x} ${y})"/>` : ''}`; };
 const ring = (k, inner) => `<div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true">${arc('ring', k, 43, 13, 50, 50)}</svg><div>${inner}</div></div>`;
 // L'assiette du jour, entre sa fourchette et son couteau : son bord se remplit
-const dial = (k, inner) => `<div class="dial"><svg viewBox="0 0 400 216" aria-hidden="true"><circle cx="200" cy="108" r="104" fill="var(--card)"/>${arc('dial', k, 95, 14, 200, 108)}<circle cx="200" cy="108" r="74" fill="none" stroke="var(--line)" stroke-width="2"/>
-  <g fill="none" stroke="var(--steel)" stroke-linecap="round"><path d="M31 40v30M41 40v34M51 40v34M61 40v30" stroke-width="5"/><path d="M46 104v72" stroke-width="9"/></g><path d="M28.5 68h35c0 20-6 31-17.5 33-11.5-2-17.5-13-17.5-33z" fill="var(--steel)"/><path d="M364 37.5c-15 9-21 38-18 66h18z" fill="var(--steel)"/><path d="M359.5 108v68" stroke="var(--steel)" stroke-width="9" stroke-linecap="round"/></svg><div>${inner}</div></div>`;
+const dial = (k, inner) => `<div class="dial"><svg viewBox="0 0 296 216" aria-hidden="true"><circle cx="148" cy="108" r="106" fill="var(--card)"/>${arc('dial', k, 97, 14, 148, 108)}<circle cx="148" cy="108" r="80" fill="none" stroke="var(--line)" stroke-width="2"/>
+  <g fill="none" stroke="var(--steel)" stroke-linecap="round"><path d="M5 40v30M13.5 40v34M22 40v34M30.5 40v30" stroke-width="4.5"/><path d="M17.8 104v72" stroke-width="8"/></g><path d="M2.8 68h30c0 20-5 31-15 33-10-2-15-13-15-33z" fill="var(--steel)"/><path d="M284 37.5c-14 9-20 38-17 66h17z" fill="var(--steel)"/><path d="M280 108v68" stroke="var(--steel)" stroke-width="8" stroke-linecap="round"/></svg><div>${inner}</div></div>`;
 
 /* ---------- Morceaux de page ---------- */
 const head = (title, to, from) => `<header><a class="back" href="#${to}">${svg(I.back)}${from}</a><h1>${title}</h1></header>`;
 const link = (to, label, value = '') => `<a class="line" href="#${to}"><span>${label}</span><small>${value}</small>${svg(I.next)}</a>`;
 const bar = k => `<div class="bar"><i style="width:${C.clamp(k * 100, 0, 100)}%"></i></div>`;
-const macros = (e, t) => `<div class="trio">${[['Protéines', 'p'], ['Glucides', 'c'], ['Lipides', 'f']].map(([n, k]) => `<div>${n}<b>${fr(e[k], 0)}<small> / ${t[k]} g</small></b>${bar(e[k] / t[k])}</div>`).join('')}</div>`;
+const macros = (e, t) => `<div class="trio">${[['Protéines', 'p'], ['Glucides', 'c'], ['Lipides', 'f']].map(([n, k]) => `<div><span>${n}</span><b>${fr(e[k], 0)}<small> / ${t[k]} g</small></b>${bar(e[k] / t[k])}</div>`).join('')}</div>`;
+// Sept jours, du lundi au dimanche : ceux où il s'est entraîné sont pleins
+const seven = w => `<span class="seven" aria-hidden="true">${w.week.map((on, i) => `<i class="${on ? 'on' : i === w.now ? 'now' : ''}">${on ? svg(I.ok) : 'LMMJVSD'[i]}</i>`).join('')}</span>`;
+const kept7 = w => w.weeks > 1 ? `${w.weeks} semaines tenues` : ''; // une semaine compte dès qu'il ne manque qu'une séance
 const opt = (o, v) => Object.entries(o).map(([k, n]) => `<option value="${esc(k)}"${k == v ? ' selected' : ''}>${esc(n)}</option>`).join('');
 const group = (label, l, v) => `<optgroup label="${label}">${opt(Object.fromEntries(l.map(a => [a, a])), v)}</optgroup>`;
 const kind = d => `<i class="kind">${svg(d)}</i>`;
@@ -227,12 +244,9 @@ const long = ([t, p]) => t === 'repas' && SPAN[p] ? p : ''; // « Corps » a aus
 const spanOf = (k, d) => { let n = 0; while (SPAN[k](n)[0] > d) n++; return n; }, older = (x, k) => Object.keys(x.intake).some(d => d < SPAN[k](span)[0]); // rien de noté avant : on ne remonte pas dans du vide
 const spans = on => `<div class="seg three">${[['repas', 'Jour'], ['repas/semaine', 'Semaine'], ['repas/mois', 'Mois']].map(([to, n]) => `<button data-go="${to}" aria-pressed="${to === on}">${n}</button>`).join('')}</div>`;
 const short = (d, by) => new Date(d + 'T12:00').toLocaleDateString('fr-FR', by);
-function balance(x, a, b) { // la dernière pesée de la période, et l'écart avec celle d'avant la période (sinon, avec sa première)
-  const out = C.odd(x.dd, C.addDays(a, -30), x.T), l = C.series(x.dd, 'w', C.addDays(a, -14), b < x.T ? b : x.T).filter(q => !out.has(q.d)), i = l.findIndex(q => q.d >= a), end = l.at(-1), from = l[Math.max(0, i - 1)]; return i < 0 ? null : { v: end.v, by: from.d < end.d ? C.r1(end.v - from.v) : null };
-}
 function period(x, k) { // une barre par jour, la cible en travers. On touche une barre : le grand chiffre devient celui de ce jour, et mène à ses repas
   if (!x.t) return V.jour(x);
-  const [a, b] = SPAN[k](span), r = C.review(x.intake, a, b, x.T, x.t.kcal), one = r.days.find(q => q.d === picked), week = k === 'semaine', full = Math.max(x.t.kcal * 1.12, ...r.days.map(q => q.kcal)), px = v => Math.round(v / full * 136), more = Math.round(r.kcal - x.t.kcal), w = balance(x, a, b), pale = r.days.some(q => q.kcal && !q.on);
+  const [a, b] = SPAN[k](span), r = C.review(x.intake, a, b, x.T, x.t.kcal), one = r.days.find(q => q.d === picked), week = k === 'semaine', full = Math.max(x.t.kcal * 1.12, ...r.days.map(q => q.kcal)), px = v => Math.round(v / full * 136), more = Math.round(r.kcal - x.t.kcal), w = C.balance(x.dd, a, b, x.T), pale = r.days.some(q => q.kcal && !q.on);
   const title = week ? span ? `${a.slice(5, 7) === b.slice(5, 7) ? +a.slice(8) : short(a, { day: 'numeric', month: 'short' })} au ${short(b, { day: 'numeric', month: 'short' })}` : '7 derniers jours' : cap(moon(a)), of = week ? 'Semaine' : 'Mois';
   return `<header>${spans('repas/' + k)}<div class="row between"><h1 class="when">${title}</h1><div class="row">${older(x, k) ? `<button class="ico" data-span="1" aria-label="${of} d’avant">${svg(I.back)}</button>` : ''}${span ? `<button class="ico" data-span="-1" aria-label="${of} d’après">${svg(I.next)}</button>` : ''}</div></div></header>
     <section><div class="mean"><p class="big" id="mean">${one ? one.kcal ? fr(one.kcal, 0) : '–' : r.n ? fr(r.kcal, 0) : '–'}<small>${one ? 'kcal' : 'kcal par jour'}</small></p>${one ? `<button class="txt" data-day="${one.d}">${cap(nice(one.d))}${svg(I.next)}</button>` : `<p>${!r.n ? 'Pas encore de jour noté en entier' : `${Math.abs(more) < 50 ? 'Pile ta cible' : `${fr(Math.abs(more), 0)} de ${more < 0 ? 'moins' : 'plus'} que ta cible`}, sur ${plural(r.n, 'jour')}`}</p>`}</div>
@@ -249,34 +263,74 @@ function aimed(x, kg) { // ce que donne ce poids visé
 }
 
 /* ---------- Vues : une par onglet, puis ses pages ---------- */
+const askCoach = () => sample ? `<div class="card"><h2>L’avis de Claude</h2><button data-a="coach"${busy ? ' disabled' : ''}>${busy ? 'Claude réfléchit…' : 'Lui demander quoi changer'}</button><p class="pre" id="coach">${esc(coach)}</p></div>` : '';
 const hero = (body, cls = '') => `<section class="hero${cls}"><svg id="peak"></svg>${body}</section>`;
 const step = x => x.goals?.find(q => q.end >= x.T), ahead = x => x.goals?.find(q => q.end >= x.T && !q.done); // l'objectif du mois, et le premier qui reste à atteindre
 const togo = (x, q) => `Encore ${fr(Math.max(.1, C.r1(x.st.now - q.kg)))} kg`;
 const way = x => { const { left, kg } = x.road, more = { seche: left, masse: -left }[x.t.goal], g = step(x); return more <= 0 ? 'Poids visé atteint' : g && ahead(x) ? g.done ? `<i class="ok">${svg(I.ok)}</i>${goalOf(g.end)} atteint` : `${togo(x, g)} d’ici ${month(g.end)}` : more ? `Encore ${fr(more)} kg${x.t.goal === 'masse' ? ' à prendre' : ''}` : x.t.note ? 'Garde ce poids' : `Objectif : garder ${fr(kg)} kg`; };
+// D'où il vient, où il en est, où il va : tout le chemin sur une barre
+const trail = x => { const r = x.road; if (!r || x.t.goal === 'maintien' || Math.abs(r.from - r.kg) < 1) return ''; const did = C.r1(r.from - x.st.now), k = (r.from - x.st.now) / (r.from - r.kg), good = did * (r.from - r.kg) > 0; return `<div class="trail"><div class="bar"><i style="width:${C.clamp(k * 100, 0, 100)}%"></i></div><p><span>${fr(r.from)}</span><b${good ? ' class="good"' : ''}>${Math.abs(did) < .1 ? 'Départ' : `${signed(-did)} kg depuis le départ`}</b><span>${fr(r.kg)} kg</span></p></div>`; };
 const back = () => from === 'jour' ? ['jour', 'Jour'] : ['corps', 'Corps']; // la pesée et l'objectif s'ouvrent aussi depuis « Jour »
 // Une séance passée se corrige : on touche l'exercice, puis la charge ou les répétitions. at : séance, exercice et série
 const setsHtml = (id, e, i) => `<ul class="list sets">${e.sets.map((v, j) => { const at = `${esc(id)}|${i}|${j}`; return `<li><span>${j + 1}</span><input id="kg|${at}" data-set="kg|${at}" inputmode="decimal" autocomplete="off" aria-label="Charge, série ${j + 1}" value="${fr(v.kg, 2)}"><small>kg</small><input id="reps|${at}" data-set="reps|${at}" inputmode="numeric" autocomplete="off" aria-label="Répétitions, série ${j + 1}" value="${v.reps}"><small>fois</small><button class="x" data-delset="${at}" aria-label="Enlever la série ${j + 1}">×</button></li>`; }).join('')}</ul><button class="txt" data-addset="${esc(id)}|${i}">Ajouter une série</button>`;
+// Un record : jamais une série aussi forte sur cet exercice, séries du jour comprises. top : une charge jamais soulevée, le grand moment. Rien en semaine de décharge, ni la première fois
+const sayd = w => ({ kg: C.num(w.kg) || 0, reps: Math.round(C.num(w.reps) || 0) });
+function feat(x, e, j, set) {
+  if (x.prog.deload) return null; const old = C.hist(x.L, e.name), was = C.record(e.kind, old, set), before = setsOf(e, x.draft?.v || {}).slice(0, j).filter(q => q.ok).map(sayd); if (!was || before.length && !C.record(e.kind, [{ sets: before }], set)) return null;
+  return { was, top: set.kg > Math.max(...old.filter(h => !h.deload).flatMap(h => h.sets.map(q => q.kg || 0))) || !set.kg };
+}
+function cheer(name, set, was) { // le temps d'un souffle, par-dessus l'écran : les boutons dessous restent utilisables
+  const e = $('cheer'); e.innerHTML = `<div><svg class="rays" viewBox="-100 -100 200 200" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<path d="M0 -${i % 2 ? 70 : 62}V-${i % 2 ? 92 : 78}" transform="rotate(${i * 20})"/>`).join('')}</svg><i>${svg(I.cup1)}</i></div><p>Record</p><b class="num">${load(set)}</b><small>${esc(name)}, avant : ${load(was)}</small>`;
+  e.className = ''; void e.offsetWidth; e.className = 'on'; clearTimeout(cheer.t); cheer.t = setTimeout(() => { e.className = ''; e.innerHTML = ''; }, 2400);
+}
 function mend(id, change) { // change reçoit une copie des exercices, et renvoie ce qui cloche s'il y a lieu
   const { id: k, ...v } = lifts().find(l => l.id === id), ex = structuredClone(v.ex), bad = change(ex); if (!bad) put(mk('lift-', v.d), id, { ...v, ex: ex.filter(e => e.sets.length) }); return bad ? toast(cap(bad)) : () => put(mk('lift-', v.d), id, v);
 }
+/* ---------- « Jour » : la seule chose à faire maintenant ---------- */
+const ASK = ['ce matin', 'ce midi', 'cet après-midi', 'ce soir'], putOff = () => { const q = ui('skip'); return q?.d === today() ? q.a || [] : []; }; // ce qu'il a remis à plus tard aujourd'hui
+function lack(x) { // ce qu'il reste à manger aujourd'hui, et les repas où le prendre : jamais un repas noté ni dont l'heure est passée. all : ceux qui se partagent le reste. Un petit-déjeuner ou un déjeuner oublié garde sa part, une collation sautée la laisse au dîner
+  const last = Math.max(-1, ...[0, 1, 2, 3].filter(i => noted(x.T, i))), soon = slotOf({ at: Date.now() }), open = [0, 1, 2, 3].filter(i => i > last && i >= soon), all = [0, 1, 2, 3].filter(i => i > last && (i >= soon || i !== 2)), kcal = Math.round(x.t.kcal - x.eaten.kcal);
+  if (!open.length && kcal > 150) { open.push(2); all.splice(0, 4, 2); } // tout est noté mais la cible est loin : une collation finit la journée
+  return { all, open, i: open[0] === 2 && open[1] && kcal < 250 ? 3 : open[0], kcal, p: Math.round(x.t.p - x.eaten.p) };
+}
+const three = (x, l, i) => C.options(x.t, likes(x.p), C.dayNum(x.T), turns(), x.eaten, l.all, i); // trois idées pour ce repas, avec ce qu'il reste
+const extra = x => { const n = likes(x.p).whey ? 'Whey, protéine en poudre' : ['Skyr nature', 'Fromage blanc 0 %', 'Thon au naturel'].find(n => !x.p.no?.includes(n)), f = n && C.known(n); return f && { ...C.portion(f, f.u?.g || 150), say: { W: 'une dose de whey', S: 'un skyr', F: 'du fromage blanc', T: 'du thon' }[n[0]] }; }; // de quoi finir les protéines pour peu de calories
+function moment(x) {
+  const h = new Date(), done = x.L.some(l => l.d === x.T), busy = i => shots.some(s => s.busy && !s.weigh && s.d === x.T && s.m === i), l = lack(x);
+  return { ...C.moment({ h: h.getHours() + h.getMinutes() / 60, eaten: [0, 1, 2, 3].map(i => noted(x.T, i) || busy(i)), live: !!x.draft, weigh: !x.st.wd || C.gap(x.st.wd, x.T) > 2, train: !done && C.gymDay(x.L, x.p.freq, x.T), start: C.gymHour(x.L), left: l, skip: putOff() }), done, l };
+}
+function doNow(x) { // une carte, un gros bouton. Tout le reste de « Jour » se lit, sans rien demander
+  const m = moment(x), later = (k, t = 'Plus tard') => `<button class="txt" data-skip="${k}">${t}</button>`, box = (title, body, off = '', cls = '') => `<div class="card now${cls}" id="now"><div class="row between"><h2>${title}</h2>${off}</div>${body}</div>`;
+  if (m.k === 'resume' || m.k === 'train') {
+    const l = x.s.ex, id = here(x), b = l.find(q => q.kind === 'b');
+    return `<div class="card now train" id="now">${barbell(b && plan(x, b).kg, '148 0 292 158')}<div><h2>${esc(x.s.name)}</h2><p class="mute">${!x.draft ? `Environ ${x.s.min} min` : id === 'tap' ? 'Il reste le tapis' : `Exercice ${l.findIndex(q => q.id === id) + 1} sur ${l.length}`}</p></div>
+      <button class="go" data-go="seance/go">${x.draft ? 'Reprendre' : 'Commencer'}</button>${x.draft ? '' : later('train', 'Pas maintenant')}</div>`;
+  }
+  if (m.k === 'weigh') return box('Pèse-toi à jeun', `<button class="go" data-go="corps/pesee">Noter mon poids</button>`, later('weigh'));
+  if (m.k === 'meal' && m.early) return box(`${MEAL[m.m]}\u00a0: ${m.l.p > 0 ? `encore ${m.l.p}\u00a0g de protéines` : `encore ${fr(m.l.kcal, 0)}\u00a0kcal`}`, `<button class="go" data-idea="${m.m}">3 idées ${m.m === 3 ? 'de dîner' : m.m === 2 ? 'de collation' : 'de déjeuner'}</button>${quick(true)}`, later('m' + m.m));
+  if (m.k === 'meal' || m.k === 'missed') return box(`Qu’as-tu mangé ${ASK[m.m]}\u00a0?`, `${again(m.m, x.T, 1).map(q => same(q, m.m)).join('')}${quick(false, m.m)}`, later('m' + m.m, m.k === 'missed' ? 'Passer' : 'Plus tard'));
+  const q = m.top && extra(x); // tout est noté : de quoi finir les protéines, ou rien
+  return q ? box(`Encore ${m.l.p}\u00a0g de protéines`, `<button class="go" data-top="1">J’ai pris ${q.say}</button>`, later('top')) : box(`<i class="tick">${svg(I.ok)}</i>${m.done ? 'Séance faite' : 'Tout est à jour'}`, `<p class="mute">Prochaine séance\u00a0: ${esc(x.s.name)}</p>`);
+}
+const newRecap = x => { const from = C.addDays(C.monday(x.T), -7); return C.gap(C.monday(x.T), x.T) < 3 && ui('seen')?.w !== from && recap(x, 1).any; }; // du lundi au mercredi, le bilan de la semaine finie attend d'être lu
+const recap = (x, n) => C.recap(x.dd, x.intake, x.L, x.t, x.p.freq, C.addDays(C.monday(x.T), -7 * n), x.T);
 const V = {
   jour(x) {
     if (!x.p && loading) return hero('<h1>Chargement de tes données…</h1>', ' talk');
     if (!x.p) return `${hero(`<h1>Ton programme part de tes données</h1><p>Importe Santé : tes séances et tes calories se règlent toutes seules.</p>${late ? '' : '<button class="go" data-go="reglages/import">Importer Santé ou Zepp Life</button>'}`, ' talk')}
       <section>${late ? '<h2>Connexion lente</h2><p>Ton programme va apparaître ici tout seul dès que la connexion revient.</p>' : `<h2>Ou remplis ces cases</h2>${profileForm(null, x.st)}`}</section>`;
-    const l = x.s.ex, e = l.find(q => q.kind === 'b'), done = !x.draft && x.L.find(l => l.d === x.T), id = here(x), tip = tips(x)[0]?.h || (sample ? 'Bilan avec Claude' : ''), top = done && Math.max(0, ...done.ex.filter(q => C.KIND[q.n] === 'b').flatMap(q => q.sets.map(v => v.kg)));
-    const gear = `<a class="ico" href="#reglages" aria-label="Réglages">${svg(I.gear)}</a>`;
-    return `${x.t ? hero(`<div class="row between"><h1>${fr(x.st.now)}<small>kg</small></h1><div class="row"><a class="ico" href="#corps/pesee" aria-label="Ajouter une pesée">${svg(I.plus)}</a>${gear}</div></div><p><a href="#corps/${x.goals ? 'mois' : 'objectif'}">${way(x)}</a></p>${tip ? `<a class="tip" href="#jour/conseils">${tip}${svg(I.next)}</a>` : ''}`)
-      : hero(`<div class="row between"><h1>Il manque ton poids</h1>${gear}</div><p>Sans pesée, pas de calcul de calories.</p><button class="go" data-go="corps/pesee">Ajouter une pesée</button>`, ' talk')}
-      <section>${x.t ? `<div class="card eat"><a class="food" href="#repas" aria-label="Repas du jour">${left(x.t, x.eaten)}</a>${quick()}</div><div id="shots">${cards(false, 18e5)}</div>` : ''}
-      <div class="card train">${barbell(done ? top : e && plan(x, e).kg, '148 0 292 158')}<div><h2>${esc(done ? done.name : x.s.name)}${done ? `<i role="img" aria-label="fait">${svg(I.ok)}</i>` : ''}</h2>
-        <p class="mute">${done ? lifted(done) : !x.draft ? `${x.extra ? 'Séance en plus, environ' : 'Environ'} ${x.s.min} min` : id === 'tap' ? 'Il reste le tapis' : `Exercice ${l.findIndex(q => q.id === id) + 1} sur ${l.length}`}</p></div>
-        ${done ? `<button data-go="seance">${x.extra ? 'Séance en plus' : 'Prochaine'} : ${esc(x.s.name)}</button>` : `<button class="go" data-go="seance/go">${x.draft ? 'Reprendre' : 'Commencer'}</button>`}</div></section>`;
+    const tip = x.t && newRecap(x) ? ['corps/bilan', 'Ton bilan de la semaine'] : tips(x).slice(0, 1).map(q => ['jour/conseils', q.h])[0], gear = `<a class="ico" href="#reglages" aria-label="Réglages">${svg(I.gear)}</a>`;
+    if (!x.t) return `${hero(`<div class="row between"><h1>Il manque ton poids</h1>${gear}</div><p>Sans pesée, pas de calcul de calories.</p><button class="go" data-go="corps/pesee">Ajouter une pesée</button>`, ' talk')}<section><button data-go="seance">Séance : ${esc(x.s.name)}</button></section>`;
+    const card = doNow(x);
+    return `${hero(`<div class="row between"><h1>${fr(x.st.now)}<small>kg</small></h1><div class="row"><a class="ico" href="#corps/pesee" aria-label="Ajouter une pesée">${svg(I.plus)}</a>${gear}</div></div><p><a href="#corps/${x.goals ? 'mois' : 'objectif'}">${way(x)}</a></p>${tip ? `<a class="tip" href="#${tip[0]}">${tip[1]}${svg(I.next)}</a>` : ''}`)}
+      <section><div id="shots">${cards(false, 18e5)}</div>${card}
+      <div class="rows sum"><div class="line"><a class="food" href="#repas" aria-label="Repas du jour">${left(x.t, x.eaten, /data-idea|data-top/.test(card))}</a>${/data-go="repas\/noter"/.test(card) ? '' : `<button class="ico" data-go="repas/noter" aria-label="Noter un repas">${svg(I.plus)}</button>`}</div>
+      <a class="line" href="#seance" aria-label="${plural(x.week.done, 'séance')} sur ${x.week.goal} cette semaine${kept7(x.week) && ', ' + kept7(x.week)}">${seven(x.week)}<small><b>${x.week.done} sur ${x.week.goal}</b>${kept7(x.week)}</small></a></div></section>`;
   },
   'jour/conseils'(x) {
     const l = tips(x);
     return `${head('Conseils', 'jour', 'Jour')}<section class="tips">${l.map(q => `<div class="card"><h2>${q.h}</h2><p>${esc(q.t)}</p>${q.go ? `<button data-go="${q.go[0]}">${q.go[1]}</button>` : ''}</div>`).join('') || '<p>Rien à signaler.</p>'}
-      ${sample ? `<div class="card"><h2>Bilan avec Claude</h2><p>Il lit tes mesures, tes repas et tes séances, puis te dit quoi changer.</p><button data-a="coach"${busy ? ' disabled' : ''}>${busy ? 'Claude réfléchit…' : 'Demander un bilan'}</button><p class="pre" id="coach">${esc(coach)}</p></div>` : ''}
+      ${askCoach()}
       <p class="mute">Ces calculs sont des estimations, pas un avis médical. En cas de maladie, de blessure ou de trouble alimentaire, vois un professionnel avant de suivre le régime.</p></section>`;
   },
 
@@ -291,26 +345,36 @@ const V = {
       <div class="rows"><label class="line"><span>Petite forme<small>Une série de moins, pas de hausse</small></span><input type="checkbox" id="low"${x.light ? ' checked' : ''}></label>${link('seance/programme', 'Programme')}${link('seance/historique', 'Séances passées')}</div></section>${rest()}`;
   },
   'seance/go'(x) {
-    const s = x.s, v = x.draft?.v || {}, l = s.ex, id = here(x), i = l.findIndex(e => e.id === id), e = l[i]; preload([...l.map(e => e.name), 'Tapis']);
+    const s = x.s, v = x.draft?.v || {}, l = s.ex, id = here(x), i = l.findIndex(e => e.id === id), e = l[i]; preload([...l.map(e => e.name), 'Tapis']); // records : la meilleure série du jour, si elle bat toutes celles d'avant
     const top = `<header><div class="bar0"><a class="back" href="#seance" aria-label="Quitter, sans rien perdre">${svg(I.back)}</a><div class="steps" aria-hidden="true">${[...l.map(e => [e.id, ended(e, v)]), ['tap']].map(([k, ok]) => `<i class="${k === id ? 'on' : ok ? 'ok' : ''}"></i>`).join('')}</div><small>${e ? `${i + 1} sur ${l.length}` : 'Fin'}</small></div>`;
     if (!e) { // la fin : les minutes de tapis, 0 s'il n'en fait pas, et un toucher pour enregistrer
       const todo = l.filter(e => !ended(e, v));
       return `${top}<h1>Tapis</h1><p>Combien de minutes ?</p></header><section id="ex-tap">${view('Tapis', 'tap', BELT)}
         <div class="act">${stepper('reps-tap', 'tap', 'reps', v.tap?.reps, C.RUN, 5, 'minutes', 'Minutes de tapis')}<button class="go" data-a="savelift">Terminer la séance</button></div>
         ${todo.length ? `<div class="rows"><button class="line" data-a="back"><span>${todo.length > 1 ? `${todo.length} exercices pas finis` : `Pas fini : ${esc(todo[0].name)}`}</span>${svg(I.next)}</button></div>` : ''}
-        <label class="pick">Séance du ${nice(x.sd)}<input type="date" id="sdate" aria-label="Date de la séance" value="${esc(x.sd)}" max="${x.T}"></label></section>${rest()}`;
+        <label class="pick">Séance du ${nice(x.sd)}<input type="date" id="sdate" aria-label="Date de la séance" value="${esc(x.sd)}" min="${C.addDays(x.T, -730)}" max="${x.T}"></label></section>${rest()}`;
     }
     const n = plan(x, e), q = setsOf(e, v), j = fix?.startsWith(e.id + '-') ? +fix.split('-')[1] : q.findIndex(q => !q.ok), k = `${e.id}-${j}`, fixing = j >= 0 && q[j]?.ok, kg = usual(v, e, n.kg, j), body = e.kind === 'c', any = q.some(q => q.ok), last = !later(x, e.id);
-    const up = e.warm && !x.prog.deload && !any ? C.warmup(e, n.kg) : [], old = histOf(x.L, e.name)[0], hint = /réserve|échec|Décharge/.test(n.why) ? '' : ` Garde ${plural(e.rir, 'répétition')} en réserve.`, art = tool(e, j < 0 ? usual(v, e, n.kg, e.sets) : C.num(q[j]?.kg) ?? kg);
+    const up = e.warm && !x.prog.deload && !any ? C.warmup(e, n.kg) : [], old = C.hist(x.L, e.name)[0], hint = /réserve|échec|Décharge/.test(n.why) ? '' : ` Garde ${plural(e.rir, 'répétition')} en réserve.`, art = tool(e, j < 0 ? usual(v, e, n.kg, e.sets) : C.num(q[j]?.kg) ?? kg);
+    const best = q.findIndex((w, m) => w.ok && feat(x, e, m, sayd(w)) && !q.some((o, n) => n > m && o.ok && feat(x, e, n, sayd(o))));
     const why = body || kg || C.num(q[j]?.kg) ? n.why : n.why.replace('prends une charge', 'touche le 0 et tape une charge');
     const near = any || last, leave = `<button class="txt" data-a="next">${last ? 'Terminer la séance' : any ? 'Passer à la suite' : 'Plus tard'}</button>`; // s'arrêter avant la fin : juste sous « Série faite », sinon la liste des séries le pousse hors de l'écran
     return `${top}<h1>${esc(e.name)}</h1><p>${esc(why)}.${hint}</p></header><section id="ex-${e.id}">${view(e.name, e.kind, art)}${C.HOW[e.name] && !any ? `<p class="pose">${C.HOW[e.name]}</p>` : ''}
       ${j < 0 ? '<button class="go" data-a="next">Exercice suivant</button>' : `<div class="act"><h2>${fixing ? `Corriger la série ${j + 1}` : `Série ${j + 1} sur ${e.sets}`}</h2>
       ${stepper('kg-' + k, k, 'kg', q[j]?.kg, fr(kg || 0, 2), 1, body ? 'kg de lest' : e.kind === 'b' ? 'kg, barre comprise' : 'kg', `${body ? 'Lest en kilos' : e.kind === 'b' ? 'Kilos, barre comprise' : 'Kilos'}, série ${j + 1}`, kg || body ? '' : e.kind === 'b' ? 20 : C.step(e, 0, []))}${stepper('reps-' + k, k, 'reps', q[j]?.reps, n.reps, 1, 'répétitions', `Répétitions, série ${j + 1}`)}
       ${fixing ? `<button class="go" data-a="fixed">C’est bon</button><button class="txt" data-undone="${k}">Enlever cette série</button>` : `<button class="go" id="ok-${k}" data-done="${k}" data-kg="${kg ?? ''}" data-reps="${n.reps}" data-rest="${e.rest}">Série faite</button>${near ? leave : ''}`}</div>`}
-      ${any ? `<div class="rows">${q.map((w, m) => w.ok && !(fixing && m === j) ? `<button class="line" data-fix="${e.id}-${m}" aria-label="Corriger la série ${m + 1}"><i class="ok">${svg(I.ok)}</i><span>${C.num(w.kg) ? `${fr(C.num(w.kg), 2)} kg × ` : ''}${fr(C.num(w.reps), 0)}${C.num(w.kg) ? '' : ' rép.'}</span><small>série ${m + 1}</small></button>` : '').join('')}</div>` : ''}
+      ${any ? `<div class="rows">${q.map((w, m) => w.ok && !(fixing && m === j) ? ((rec = m === best) => `<button class="line" data-fix="${e.id}-${m}" aria-label="Corriger la série ${m + 1}"><i class="ok">${svg(I.ok)}</i><span>${C.num(w.kg) ? `${fr(C.num(w.kg), 2)} kg × ` : ''}${fr(C.num(w.reps), 0)}${C.num(w.kg) ? '' : ' rép.'}</span><small${rec ? ' class="rec"' : ''}>${rec ? `${svg(I.cup1)}record` : `série ${m + 1}`}</small></button>`)() : '').join('')}</div>` : ''}
       ${up.length ? `<p class="mute">Échauffement : ${show(up)}</p>` : ''}${old ? `<p class="mute">Dernière fois : ${show(old.sets)}</p>` : ''}
       ${fixing ? '' : `<div class="row between">${e.alts.length + e.more.length > 1 ? `<label class="pick">Remplacer<select id="alt-${e.id}" data-alt="${e.id}" aria-label="Remplacer cet exercice">${group('Même muscle', e.alts, e.name)}${e.more.length ? group('Autre muscle', e.more, e.name) : ''}${any ? group('Déjà dans la séance', l.filter(o => o !== e).map(o => o.name)) : ''}</select></label>` : ''}${j < 0 || near ? '' : leave}</div>`}</section>${rest()}`;
+  },
+  'seance/bilan'(x) { // juste après « Terminer la séance » : ce qu'elle a donné, en un écran
+    const l = x.L.find(q => q.id === saved) || x.L[0]; if (!l) return V.seance(x);
+    const o = C.outcome(l, x.L), n = o.pr.length, cell = (v, w) => `<div><b class="num" data-up="${v}">${fr(v, 0)}</b><small>${w}</small></div>`;
+    return `<header class="end"><i class="medal${n ? ' won' : ''}">${svg(n ? I.cup1 : I.ok)}</i><h1>${n ? `${n > 1 ? n + ' records' : 'Un record'} battu${n > 1 ? 's' : ''}` : 'Séance faite'}</h1><p class="mute">${esc(l.name)}, ${nice(l.d)}</p></header><section>
+      <div class="stats">${cell(o.kg, `kg soulevés${o.more > 0 ? `, <b class="good">+${fr(o.more, 0)}</b>` : ''}`)}${cell(o.sets, o.sets > 1 ? 'séries' : 'série')}${l.dur ? cell(l.dur, 'minutes') : l.run ? cell(l.run.min, 'min de tapis') : ''}</div>
+      ${n ? `<div class="rows"><ul class="list prs">${o.pr.slice(0, 3).map(q => `<li><i class="cup">${svg(I.cup1)}</i><span>${esc(q.n)}<small>avant : ${load(q.was)}</small></span><b>${load(q.set)}</b></li>`).join('')}</ul></div>` : ''}
+      <div class="rows sum"><div class="line">${seven(x.week)}<small><b>${x.week.done} sur ${x.week.goal}</b>${kept7(x.week)}</small></div></div>
+      <button class="go" data-go="jour">Terminé</button></section>`;
   },
   'seance/programme'(x) {
     const P = x.prog, most = Math.max(...P.weeks.map(w => w.sets));
@@ -324,27 +388,32 @@ const V = {
 
   repas(x) {
     if (!x.t) return V.jour(x);
-    const d = foodDay || x.T, now = d === x.T, list = mealsOf(d), e = C.total(list), more = x.t.kcal - e.kcal;
-    return `<header>${spans('repas')}<div class="row between"><h1><label class="day">${now ? 'Aujourd’hui' : cap(nice(d))}${svg(I.down)}<input type="date" id="fday" aria-label="Jour affiché" value="${d}" max="${x.T}"></label></h1><div class="row"><button class="ico" data-day="${C.addDays(d, -1)}" aria-label="Jour d’avant">${svg(I.back)}</button>${now ? '' : `<button class="ico" data-day="${C.addDays(d, 1)}" aria-label="Jour d’après">${svg(I.next)}</button>`}</div></div></header>
-      <section>${dial(e.kcal / x.t.kcal, `<b class="num" id="kcal">${fr(now ? Math.abs(more) : e.kcal, 0)}</b><small>${!now ? 'kcal' : more < 0 ? 'kcal en trop' : 'kcal restantes'}</small>`)}
-      ${macros(e, x.t)}${quick()}<div id="shots">${cards()}</div>
-      <div class="rows">${MEAL.map((name, i) => { const l = eats(d, i), y = !l.length && eats(C.addDays(d, -1), i).length; return fold('m-' + i, name, sips(l, i) + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : 'Noter ce repas'}</button>` + (y ? `<button class="txt" data-copy="${i}">Comme la veille</button>` : ''), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : '–', I.meal[i]); }).join('')}${[['Alcool', I.glass], ['Café', I.cup], ['Shaker', I.shake]].map(([name, icon], j) => { const i = j + 4, l = eats(d, i); return fold('m-' + i, name, sips(l, i), l.length ? `${fr(C.total(l).kcal, 0)} kcal` : '', icon); }).join('')}</div>
-      <div class="rows">${link('repas/menu', 'Idées de repas et courses')}${link('repas/cible', AIM[x.t.goal], `${fr(x.t.kcal, 0)} kcal`)}</div></section>`;
+    const d = foodDay || x.T, now = d === x.T, e = C.total(mealsOf(d)), more = x.t.kcal - e.kcal, l = now && lack(x), i = l && l.i;
+    const kcal = l => l.length ? `${fr(C.total(l).kcal, 0)} kcal` : '';
+    return `<header><div class="row between"><h1><label class="day">${now ? 'Aujourd’hui' : cap(nice(d))}${svg(I.down)}<input type="date" id="fday" aria-label="Jour affiché" value="${d}" min="${C.addDays(x.T, -730)}" max="${x.T}"></label></h1><div class="row"><button class="ico" data-day="${C.addDays(d, -1)}" aria-label="Jour d’avant">${svg(I.back)}</button>${now ? '' : `<button class="ico" data-day="${C.addDays(d, 1)}" aria-label="Jour d’après">${svg(I.next)}</button>`}<button class="ico" data-go="repas/semaine" aria-label="Semaine et mois">${svg(I.bars)}</button></div></div></header>
+      <section><div class="plate">${dial(e.kcal / x.t.kcal, `<b class="num" id="kcal">${fr(now ? Math.abs(more) : e.kcal, 0)}</b><small>${!now ? 'kcal' : more < 0 ? 'kcal<br>en trop' : 'kcal<br>restantes'}</small>`)}${macros(e, x.t)}</div>
+      ${quick()}<div id="shots">${cards()}</div>
+      ${i != null && l.kcal > 150 ? `<button class="need" data-idea="${i}"><span>${l.p > 0 ? `Il te manque ${l.p}\u00a0g de protéines` : `Il te reste ${fr(l.kcal, 0)}\u00a0kcal`}<small>Voici 3 ${['petits-déjeuners', 'déjeuners', 'collations', 'dîners'][i]}</small></span>${svg(I.next)}</button>` : ''}
+      <div class="rows">${MEAL.map((name, i) => { const l = eats(d, i), old = l.length ? [] : again(i, d); return fold('m-' + i, name, sips(l, i) + old.map(q => same(q, i)).join('') + `<button data-else="${i}">${l.length ? 'Ajouter autre chose' : old.length ? 'Autre chose' : 'Noter ce repas'}</button>`, kcal(l) || '–', I.meal[i]); }).join('')}
+      <div><div class="tiles">${[['Alcool', I.glass], ['Café', I.cup], ['Shaker', I.shake]].map(([name, icon], j) => `<button data-tile="${j + 4}" aria-expanded="${opened.has('m-' + (j + 4))}" aria-controls="m-${j + 4}">${svg(icon)}<span>${name}<small>${kcal(eats(d, j + 4))}</small></span></button>`).join('')}</div>${[4, 5, 6].filter(i => opened.has('m-' + i)).map(i => `<div class="tray0" id="m-${i}">${sips(eats(d, i), i)}</div>`).join('')}</div></div>
+      <div class="rows">${link('repas/semaine', 'Semaine et mois')}${link('repas/menu', 'Idées et courses')}${link('repas/cible', AIM[x.t.goal], `${fr(x.t.kcal, 0)} kcal`)}</div></section>`;
   },
   'repas/semaine': x => period(x, 'semaine'), 'repas/mois': x => period(x, 'mois'),
   'repas/noter'(x) {
     if (!x.t) return V.jour(x);
     const { sets, dishes, recent } = habits();
     if (food) return `<header><button class="back" data-a="nofood">${svg(I.back)}Chercher</button><h1>${esc(food.n)}</h1></header><section>${foodForm()}</section>`;
-    return `${head(`Qu’as-tu mangé${foodMeal == null ? '' : `${foodMeal === 2 ? ' à la ' : ' au '}${MEAL[foodMeal].toLowerCase()}`}${foodDay ? `${foodMeal == null ? '' : ','} ${nice(foodDay)}` : ''} ?`, 'repas', 'Repas')}<section>${sample !== null ? `<form id="fai"><label for="ai-t">Touche le micro en bas à droite du clavier et parle.${canImg ? '<br>Une capture\u00a0? Ajoute-la avec «\u00a0Image\u00a0».' : ''}</label><textarea id="ai-t" rows="3" aria-label="Ce que tu as mangé" placeholder="${['4 biscuits et 2 cafés avec un sucre', 'Un couscous au poulet et un yaourt', 'Un shaker de whey et une banane', 'Une omelette et une salade'][foodMeal] || (foodDay ? 'Le matin deux œufs et un café, à midi la salade de l’image avec du poulet en plus' : 'Ce matin deux œufs et un café, à midi la salade de l’image avec du poulet en plus')}">${esc(unsent())}</textarea><div id="joint">${trayHtml()}</div></form><h2>Ou cherche un aliment</h2>` : ''}
+    return `${head(`Qu’as-tu mangé${foodMeal == null ? '' : `${foodMeal === 2 ? ' à la ' : ' au '}${MEAL[foodMeal].toLowerCase()}`}${foodDay ? `${foodMeal == null ? '' : ','} ${nice(foodDay)}` : ''} ?`, 'repas', 'Repas')}<section>${sample !== null ? `<form id="fai"><label for="ai-t">Touche le micro en bas à droite du clavier et parle.${canImg ? '<br>Une capture\u00a0? Ajoute-la avec «\u00a0Photo\u00a0».' : ''}</label><textarea id="ai-t" rows="3" aria-label="Ce que tu as mangé" placeholder="${['4 biscuits et 2 cafés avec un sucre', 'Un couscous au poulet et un yaourt', 'Un shaker de whey et une banane', 'Une omelette et une salade'][foodMeal] || (foodDay ? 'Le matin deux œufs et un café, à midi la salade de l’image avec du poulet en plus' : 'Ce matin deux œufs et un café, à midi la salade de l’image avec du poulet en plus')}">${esc(unsent())}</textarea><div id="joint">${trayHtml()}</div></form><h2>Ou cherche un aliment</h2>` : ''}
       <form id="ffind"><input id="f-n" aria-label="Aliment" autocomplete="off" autocapitalize="none" enterkeyhint="search" placeholder="riz, œufs, skyr"></form><div class="rows" id="sug"></div>
-      ${recent.length || dishes.length ? `<h2>Comme d’habitude</h2><div class="rows">${dishes.map(k => { const l = [...sets[k]].sort((a, b) => b.kcal - a.kcal); return `<button class="line" data-same="${k}"><span>${esc(cap(l.slice(0, 3).map(q => { const n = plain(q.n); return n[0].toLowerCase() + n.slice(1); }).join(', ')))}${l.length > 3 ? '…' : ''}<small>${MEAL[k.slice(10)]}, ${nice(k.slice(0, 10))}</small></span><small>${fr(C.total(l).kcal, 0)} kcal</small>${svg(I.plus)}</button>`; }).join('')}${recent.map(q => `<button class="line" data-again="${esc(q.n)}"><span>${esc(q.n)}</span><small>${q.g ? C.units(q.n, q.g) || q.g + ' g' : ''}</small>${svg(I.plus)}</button>`).join('')}</div>` : ''}</section>`;
+      ${recent.length || dishes.length ? `<h2>Comme d’habitude</h2><div class="rows">${dishes.map(k => { const l = sets[k]; return `<button class="line" data-same="${k}"><span>${esc(named(l))}<small>${MEAL[k.slice(10)]}, ${nice(k.slice(0, 10))}</small></span><small>${fr(C.total(l).kcal, 0)} kcal</small>${svg(I.plus)}</button>`; }).join('')}${recent.map(q => `<button class="line" data-again="${esc(q.n)}"><span>${esc(q.n)}</span><small>${q.g ? C.units(q.n, q.g) || q.g + ' g' : ''}</small>${svg(I.plus)}</button>`).join('')}</div>` : ''}</section>`;
   },
   'repas/menu'(x) {
     if (!x.t) return V.jour(x);
-    const now = ideas(x), names = q => `${q.name}<small>${esc(q.items.map(f => plain(f.n)).join(', '))}</small>`, list = (l, id, today) => `<div class="rows">${l.map(q => fold(id + q.i, names(q), dish(q, today), `${fr(q.total.kcal, 0)} kcal`, I.meal[q.i])).join('')}</div>`;
-    return `${head('Idées de repas', 'repas', 'Repas')}<section>${now.length ? `<h2>Aujourd’hui</h2>${list(now, 'i-', true)}` : ''}<h2>Demain</h2>${list(C.menu(x.t, likes(x.p), C.dayNum(x.T) + 1, turns()), 'n-')}
-      <div class="rows">${fold('shop', 'Courses pour 7 jours', shopHtml(x))}</div>
+    const l = lack(x), i = l.open.includes(plan3) ? plan3 : l.i, names = q => `${q.name}<small>${esc(q.items.map(f => plain(f.n)).join(', '))}</small>`, one = q => q.items.map((f, j) => { const n = plain(f.n); return `${j ? n[0].toLowerCase() + n.slice(1) : n}\u00a0<small>${C.units(f.n, f.g) || f.g + '\u00a0g'}</small>`; }).join(', ');
+    const full = i == null || l.kcal <= 150, list = full ? [] : three(x, l, i), title = full ? l.kcal < -50 ? 'Cible dépassée' : 'Tu as assez mangé' : l.p > 0 ? `Il te manque ${l.p}\u00a0g de protéines` : `Il te reste ${fr(l.kcal, 0)}\u00a0kcal`;
+    return `${head(title, 'repas', 'Repas').replace('</header>', full ? '</header>' : `<p class="mute">${l.p > 0 ? `et ${fr(l.kcal, 0)}\u00a0kcal` : 'protéines atteintes'} pour ${l.open.length > 1 ? 'le reste de la journée' : ASK[i]}. Voici ${list.length} ${['petits-déjeuners', 'déjeuners', 'collations', 'dîners'][i]}.</p></header>`)}<section>${full ? '' : `${l.open.length > 1 ? `<div class="seg fit">${l.open.map(k => `<button data-idea="${k}" aria-pressed="${k === i}">${MEAL[k]}</button>`).join('')}</div>` : ''}
+      ${list.map(q => `<div class="card idea"><p>${one(q)}</p><div class="row between"><b>${fr(q.total.p, 0)}\u00a0g <small>de protéines, ${fr(q.total.kcal, 0)}\u00a0kcal</small></b><button data-ate="${i}|${q.s}">J’ai mangé ça</button></div></div>`).join('')}<button class="txt" data-shift="${i}">${svg(I.redo)}Trois autres idées</button>`}
+      <div class="rows">${fold('tom', 'Demain', `<div class="sub">${C.menu(x.t, likes(x.p), C.dayNum(x.T) + 1, turns()).map(q => fold('n-' + q.i, names(q), dish(q), `${fr(q.total.kcal, 0)} kcal`, I.meal[q.i])).join('')}</div>`)}${fold('shop', 'Courses pour 7 jours', shopHtml(x))}</div>
       ${x.p.no?.length ? `<div class="row between"><h2>Retirés de tes idées</h2>${x.p.no.length > 1 ? '<button class="txt" data-a="allback">Tout remettre</button>' : ''}</div><div class="rows">${x.p.no.map(n => `<button class="line" data-back="${esc(n)}"><span>${esc(n)}</span><small>Remettre</small></button>`).join('')}</div>` : ''}</section>`;
   },
   'repas/cible'(x) {
@@ -357,15 +426,26 @@ const V = {
 
   corps(x) {
     const [v, how] = level(x, metric), side = Object.keys(UNIT).slice(3), other = side.includes(metric);
-    return `<header><div class="seg">${['w', 'bf', 'mm'].map(k => `<button data-metric="${k}" aria-pressed="${metric === k}">${UNIT[k][0]}</button>`).join('')}<label class="pick${other ? ' on' : ''}">${other ? UNIT[metric][0] : 'Autre'}<select id="metric" aria-label="Autre mesure">${other ? '' : '<option value="" disabled selected>Choisir</option>'}${opt(Object.fromEntries(side.map(k => [k, UNIT[k][0]])), metric)}</select></label></div>
-      <h1 class="big" id="lv">${v}</h1><p class="mute" id="lh">${how}</p></header>
-      <section><svg class="chart" id="chart" role="img" aria-label="${UNIT[metric][0]}, 90 derniers jours"></svg><button class="go" data-go="corps/pesee">Ajouter une pesée</button><div class="rows">${x.goals ? link('corps/mois', 'Mes objectifs', `${fr((ahead(x) || step(x)).kg)} kg ${month((ahead(x) || step(x)).end)}`) : x.t ? link('corps/objectif', 'Objectif', `${fr(x.road.kg)} kg${x.road.eta ? ', ' + month(x.road.eta) : ''}`) : ''}${link('corps/force', 'Ma force')}</div></section>`;
+    return `<header><h1 class="big" id="lv">${v}</h1><p class="mute" id="lh">${how}</p></header>
+      <section>${metric === 'w' ? trail(x) : ''}<div class="seg">${['w', 'bf', 'mm'].map(k => `<button data-metric="${k}" aria-pressed="${metric === k}">${UNIT[k][0]}</button>`).join('')}<label class="pick${other ? ' on' : ''}">${other ? UNIT[metric][0] : 'Autre'}<select id="metric" aria-label="Autre mesure">${other ? '' : '<option value="" disabled selected>Choisir</option>'}${opt(Object.fromEntries(side.map(k => [k, UNIT[k][0]])), metric)}</select></label></div>
+      <svg class="chart" id="chart" role="img" aria-label="${UNIT[metric][0]}, 90 derniers jours"></svg><button class="go" data-go="corps/pesee">Ajouter une pesée</button><div class="rows">${x.t ? link('corps/bilan', 'Bilan de la semaine', `${x.week.done} sur ${x.week.goal} séances`) : ''}${x.goals ? link('corps/mois', 'Mes objectifs', `${fr((ahead(x) || step(x)).kg)} kg ${month((ahead(x) || step(x)).end)}`) : x.t ? link('corps/objectif', 'Objectif', `${fr(x.road.kg)} kg${x.road.eta ? ', ' + month(x.road.eta) : ''}`) : ''}${link('corps/force', 'Ma force')}</div></section>`;
+  },
+  'corps/bilan'(x) { // une semaine, du lundi au dimanche : quatre pastilles, et une seule chose à changer
+    if (!x.t) return V.jour(x);
+    const n = week ?? (C.gap(C.monday(x.T), x.T) < 3 && recap(x, 1).any ? 1 : 0), r = recap(x, n), l = x.L.find(l => l.d < r.from) || Object.keys(x.intake).some(d => d < r.from), big = r.pr[0], w = r.w; week = n;
+    const pill = (ok, icon, v, name) => `<div class="${ok ? 'yes' : ok == null ? 'none' : ''}"><i>${svg(ok ? I.ok : icon)}</i><b>${v}</b><small>${name}</small></div>`, more = Math.round(r.kcal - x.t.kcal);
+    const say = { note: ['Note tes repas', 'Il en faut trois jours complets pour un bilan juste.'], eat: ['Mange ta cible', `${fr(x.t.kcal, 0)} kcal par jour. En dessous, tu perds du muscle.`], p: [`${x.t.p} g de protéines par jour`, `Tu en ${n ? 'étais' : 'es'} à ${fr(r.p, 0)} g. ${x.t.p - r.p > 45 ? 'Double la viande, le poisson ou les œufs au repas où il y en a le moins.' : 'Un skyr et une dose de whey suffisent presque.'}`], drink: ['Un peu moins d’alcool', `Il a pesé ${fr(r.alcool, 0)} kcal : c’est lui qui dépasse ta cible, pas tes repas.`], less: [`${fr(x.t.kcal, 0)} kcal par jour`, `Tu ${n ? 'étais' : 'es'} ${fr(more, 0)} au-dessus. Commence par les portions du soir.`], lift: [`${x.p.freq} séances`, `Tu en as fait ${r.lifts}. Même courte, elle compte.`], go: ['Continue comme ça', 'Rien à changer.'] }[r.focus];
+    return `<header id="wk"><a class="back" href="#corps">${svg(I.back)}Corps</a><div class="row between"><h1>${n ? n === 1 ? 'Semaine dernière' : `${+r.from.slice(8)} au ${short(r.to, { day: 'numeric', month: 'short' })}` : 'Cette semaine'}</h1><div class="row">${l ? `<button class="ico" data-week="1" aria-label="Semaine d’avant">${svg(I.back)}</button>` : ''}${n ? `<button class="ico" data-week="-1" aria-label="Semaine d’après">${svg(I.next)}</button>` : ''}</div></div></header>
+      <section><div class="card pills">${pill(r.ok.lift, I.b, `${r.lifts} sur ${r.goal}`, 'séances')}${pill(r.ok.w, TABS[3][2], w ? w.by == null ? fr(w.v) : w.by ? signed(w.by) : '=' : '–', 'kg')}${pill(r.ok.kcal, I.fire, r.n ? fr(r.kcal, 0) : '–', 'kcal par jour')}${pill(r.ok.p, I.egg, r.n ? fr(r.p, 0) + ' g' : '–', 'protéines')}</div>
+      <div class="card aimnext"><small>${n > 1 ? 'Ce qui comptait' : n ? 'Cette semaine, une seule chose' : 'La seule chose à viser'}</small><h2>${say[0]}</h2><p>${say[1]}</p></div>
+      ${big ? `<div class="rows"><ul class="list prs">${r.pr.slice(0, 3).map(q => `<li><i class="cup">${svg(I.cup1)}</i><span>${esc(q.n)}</span><b>${load(q.set)}</b></li>`).join('')}</ul></div>` : ''}
+      ${askCoach()}</section>`;
   },
   'corps/pesee'(x) { // la dernière pesée est déjà là : il reste à l'ajuster
     const weigh = Object.keys(x.dd).filter(d => x.dd[d].w || x.dd[d].bf || x.dd[d].mm).sort().reverse(), out = C.odd(x.dd, C.addDays(x.T, -100), x.T), d = weighDay && weighDay < x.T ? weighDay : x.T, near = weigh.filter(k => k <= d && !out.has(k)), at = k => x.dd[d]?.[k] ?? x.dd[near.find(q => x.dd[q][k])]?.[k];
     const sent = shots.filter(s => s.weigh && alive(s)), form = !sent.length || sent.some(s => !s.busy && !s.ids);
     return `${head('Ta pesée', ...back())}<section><div id="shots" class="only">${cards(true)}</div>${form ? `<form id="fbody"><div class="act">${stepper('b-w', '', '', '', at('w') ? fr(at('w')) : '0', .1, 'kg', 'Poids en kilos', at('w') ? '' : 80)}
-      <label class="pick">${d === x.T ? 'Aujourd’hui' : cap(nice(d))}<input type="date" id="b-d" aria-label="Date de la pesée" max="${x.T}" value="${d}"></label>
+      <label class="pick">${d === x.T ? 'Aujourd’hui' : cap(nice(d))}<input type="date" id="b-d" aria-label="Date de la pesée" min="${C.addDays(x.T, -730)}" max="${x.T}" value="${d}"></label>
       ${fold('fat', 'Masse grasse et muscle', `<div class="fields"><label>Masse grasse (%)<input id="b-bf" inputmode="decimal" autocomplete="off" placeholder="${at('bf') ? fr(at('bf')) : ''}"></label><label>Muscle (kg)<input id="b-mm" inputmode="decimal" autocomplete="off" placeholder="${at('mm') ? fr(at('mm')) : ''}"></label></div>`)}<button class="go">Enregistrer</button></div></form>
       ${sample !== null && canImg ? `<button data-a="scale">${svg(I.pic)}Capture de Zepp Life</button>` : ''}
       <p class="mute">Le matin à jeun, c’est plus régulier : la balance varie avec l’eau du corps.</p>` : ''}
@@ -375,7 +455,7 @@ const V = {
     if (!x.goals) return V['corps/objectif'](x);
     const g = step(x), l = x.goals.filter(q => q !== g && (q.kg > x.road.kg || q.end < x.T)), past = q => q.end < x.T;
     return `${head('Mes objectifs', ...back())}<section><div class="card${g.done ? ' won' : ''}"><p class="big">${fr(g.kg)}<small>kg ${month(g.end)}</small></p><p>${g.done ? `Atteint le ${nice(g.done)}` : togo(x, g)}</p>${bar(g.done ? 1 : (g.start - x.st.now) / (g.start - g.kg))}</div>
-      <div class="rows">${l.length ? `<ul class="list">${l.map(q => `<li><span>${cap(moon(q.end))}${past(q) && !q.done ? `<small>visé : ${fr(q.kg)} kg</small>` : ''}</span>${q.done ? `<i class="ok" role="img" aria-label="atteint">${svg(I.ok)}</i>` : ''}<b>${!past(q) ? `${fr(q.kg)} kg` : q.low ? `${fr(q.low)} kg` : '–'}</b></li>`).join('')}</ul>` : ''}${link('corps/objectif', 'Poids visé', `${fr(x.road.kg)} kg, ${moon(x.goals.at(-1).end)}`)}</div>
+      <div class="rows">${l.length ? `<ul class="list">${l.map(q => `<li><span>${cap(moon(q.end))}${past(q) && !q.done ? `<small>visé : ${fr(q.kg)} kg</small>` : ''}</span>${q.done ? `<i class="ok" role="img" aria-label="atteint">${svg(I.ok)}</i>` : ''}<b>${!past(q) ? `${fr(q.kg)} kg` : q.low ? `${fr(q.low)} kg` : '–'}</b></li>`).join('')}</ul>` : ''}${link('corps/objectif', 'Poids visé', `${fr(x.road.kg)} kg${x.road.eta ? ', ' + month(x.road.eta) : ''}`)}</div>
       <p class="mute">Un chiffre par mois, fixé d’avance. S’il est manqué, le suivant repart de ton poids : rien à rattraper.</p></section>`;
   },
   'corps/objectif'(x) {
@@ -408,9 +488,10 @@ const V = {
 const paste = (label, hint, go) => `<form id="fquick"><label>${label}<textarea id="q-t" rows="4" placeholder="${esc(hint).replace(/&#38;/g, '&')}"></textarea></label><button>${go}</button></form>`;
 const measured = x => Object.keys(x.dd).filter(d => Object.keys(x.dd[d]).some(k => k !== 't' && k !== 'x')).sort();
 const rest = () => restT ? '<div id="rest"><i></i><span id="restv" role="timer"></span><button data-a="more">+30 s</button><button data-a="norest">Passer</button></div>' : '';
-const left = (t, e) => { const k = Math.round(t.kcal - e.kcal), p = Math.round(t.p - e.p); return `${ring(e.kcal / t.kcal, svg(TABS[2][2]))}<div><h2 class="num" id="kcal">${fr(Math.abs(k), 0)}<small> kcal</small></h2><p>${k < 0 ? 'au-dessus de ta cible' : p > 0 ? `et ${p} g de protéines à manger` : 'à manger encore'}</p></div>`; };
+const left = (t, e, said) => { const k = Math.round(t.kcal - e.kcal), p = Math.round(t.p - e.p); return `${ring(e.kcal / t.kcal, svg(TABS[2][2]))}<div><b class="num" id="kcal">${fr(Math.abs(k), 0)}<small> kcal</small></b><small>${k < 0 ? 'au-dessus de ta cible' : p > 0 && !said ? `à manger, dont ${p}\u00a0g de protéines` : 'à manger encore'}</small></div>`; };
 const fatty = q => [q.bf && fr(q.bf) + '\u00a0% de gras', q.mm && fr(q.mm) + '\u00a0kg de muscle'].filter(Boolean).join(', ');
-const quick = () => { const im = sample !== null && canImg; return `<div class="quick"><button class="go" data-go="repas/noter" aria-label="${sample === null ? 'Chercher' : 'Dire ou écrire'} ce que j’ai mangé${im ? ', avec une image' : ''}">${sample === null ? `${svg(I.pen)}Écrire` : `${svg(I.mic)}Parler${im ? ' + image' : ''}`}</button>${im ? `<button data-a="cam" aria-label="Photo de mon assiette">${svg(I.cam)}Photo</button><button data-a="pics" aria-label="Photos déjà prises, ou capture d’une commande">${svg(I.pic)}Album</button>` : ''}</div>`; };
+// Deux façons d'ajouter, qui ne se ressemblent pas : dire, ou montrer. « Photo » laisse l'iPhone proposer l'appareil ou la photothèque. soft : la carte a déjà son gros bouton
+const quick = (soft, m) => { const im = sample !== null && canImg, to = m == null ? 'data-go="repas/noter"' : `data-else="${m}"`; return `<div class="quick"><button${soft ? '' : ' class="go"'} ${to} aria-label="${sample === null ? 'Chercher' : 'Dire ou écrire'} ce que j’ai mangé">${sample === null ? `${svg(I.pen)}Écrire` : `${svg(I.mic)}Parler`}</button>${im ? `<button data-a="pics" aria-label="Photo de mon assiette, ou capture d’une commande">${svg(I.cam)}Photo</button>` : ''}</div>`; };
 // Corps : nom, unité, précision de chaque mesure. Les trois premières ont leur bouton
 const UNIT = { w: ['Poids', 'kg', 'dernière pesée'], bf: ['Gras', '%', 'dernière mesure'], mm: ['Muscle', 'kg', 'dernière mesure'], steps: ['Pas', '', 'par jour'], sleep: ['Sommeil', 'h', 'par nuit'], rhr: ['Pouls', '', 'battements par minute, au repos'], lift: ['Muscu', 'min', 'par séance, les 7 dernières'], cardio: ['Cardio', 'min', 'par jour de cardio, les 7 derniers'] };
 function level(x, k) { // le chiffre du moment, et ce qu'il fait. Poids, gras et muscle : ce qu'a dit la balance, pas une moyenne
@@ -439,11 +520,12 @@ function readFood() { // l'aliment et les grammes tels que saisis
   return g > 0 && g < 5000 && f.kcal >= 0 && f.kcal <= 950 ? C.portion(f, g) : null;
 }
 const sumFood = () => { const e = $('f-sum'), q = readFood(); if (e) e.textContent = q ? `${fr(q.kcal, 0)} kcal, ${fr(q.p, 0)} g de protéines` : ''; };
-function addFood(items, d, m) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(items.length > 1 ? `${items.length} aliments ajoutés` : `Ajouté\u00a0: ${items[0].n}`, () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
+const mealDone = (m, l) => `${MEAL[m]} noté${m === 2 ? 'e' : ''}\u00a0: ${fr(C.total(l).kcal, 0)} kcal`;
+function addFood(items, d, m, say) { const ids = items.map(q => { const id = uid(); put(mk('food-', d), id, { n: q.n, g: q.g || 0, kcal: q.kcal, p: q.p, c: q.c, f: q.f, d, m, at: Date.now() }); return id; }); toast(say || (items.length > 1 ? `${items.length} aliments ajoutés` : `Ajouté\u00a0: ${items[0].n}`), () => ids.forEach(id => put(mk('food-', d), id, { del: 1 }))); }
 // Images jointes au message en cours : { u : réduite, f : le fichier d'origine, tant que la page reste ouverte }. Elles l'attendent trois heures, comme ses mots
 let tray = (q => q?.l && Date.now() - q.t < 108e5 ? q.l.map(u => ({ u })) : [])(ls.json('joint')), clipping = 0; if (!tray.length) ls.del('joint');
 const keepTray = () => { ls.del('joint'); if (tray.length) try { localStorage.setItem(LS + 'joint', JSON.stringify({ t: Date.now(), l: tray.map(q => q.u) })); } catch {} }; // plus de place : elles restent dans la page
-const trayHtml = () => `${tray.length || clipping ? `<div class="tray">${tray.map((q, i) => `<button type="button" data-unclip="${i}" aria-label="Enlever l’image ${i + 1}"><img src="${esc(q.u)}" alt=""><i>×</i></button>`).join('')}${clipping ? '<span role="status" aria-label="Image en préparation"></span>' : ''}</div>` : ''}<div class="send">${canImg > tray.length ? `<button type="button" data-a="clip" aria-label="Joindre une image, ta commande par exemple">${svg(I.pic)}Image</button>` : ''}<button class="go"${clipping ? ' disabled' : ''}>Noter</button></div>`;
+const trayHtml = () => `${tray.length || clipping ? `<div class="tray">${tray.map((q, i) => `<button type="button" data-unclip="${i}" aria-label="Enlever l’image ${i + 1}"><img src="${esc(q.u)}" alt=""><i>×</i></button>`).join('')}${clipping ? '<span role="status" aria-label="Image en préparation"></span>' : ''}</div>` : ''}<div class="send">${canImg > tray.length ? `<button type="button" data-a="clip" aria-label="Joindre une photo, ou une capture de ta commande">${svg(I.cam)}Photo</button>` : ''}<button class="go"${clipping ? ' disabled' : ''}>Noter</button></div>`;
 const showTray = () => { const e = $('joint'); if (e) e.innerHTML = trayHtml(); }; // sans redessiner la page : le champ garde ses mots et son clavier
 async function clip(files) {
   clipping++; showTray(); for (const f of files) if (tray.length < canImg) try { tray.push({ u: await shrink(f), f }); } catch { toast(AIERR.image_rejected); }
@@ -462,10 +544,6 @@ const foodLine = (q, pre = '') => `<li><span>${esc(q.n)}<small>${fr(q.kcal, 0)} 
 const plain = n => n.replace(/ cuit(e?s?)( |$)/, '$2').trim(); // le nom, sans « cuit »
 const scaled = (q, g) => { const k = g / q.g; return { ...q, g: Math.round(g), kcal: Math.round(q.kcal * k), p: C.r1(q.p * k), c: C.r1(q.c * k), f: C.r1(q.f * k) }; };
 const turns = () => ui('shift')?.a || [], likes = p => ({ no: p.no, whey: latest().some(q => /whey|poudre/i.test(q.n)) });
-function ideas(x) { // une idée par repas qui reste à prendre aujourd'hui, jamais pour un repas dont l'heure est passée
-  const list = mealsOf(x.T), last = Math.max(-1, ...[0, 1, 2, 3].filter(i => C.total(eats(x.T, i).filter(q => !apart(q))).kcal > SIP)), soon = slotOf({ at: Date.now() }), open = [0, 1, 2, 3].filter(i => i > last), n = C.dayNum(x.T);
-  return (!list.length ? C.menu(x.t, likes(x.p), n, turns()) : open.length && x.t.kcal - x.eaten.kcal > 150 ? C.menu(x.t, likes(x.p), n, turns(), x.eaten, open) : []).filter(q => q.i >= soon); // sa part reste comptée : un repas pas noté n'est pas un repas sauté
-}
 // Ce qui se compte un par un : un toucher par œuf, par verre, par capsule, par cuillère de sucre, par dose de protéine ou de créatine. at : ses lignes (rowOf). n et g : l'aliment de la table et ses grammes, quand ils ne vont pas de soi. each : seulement des bols entiers, celui d'une photo garde ses grammes
 const EGG = [0, 1, 3], SIPS = { 'Œuf entier': { at: EGG, n: 'Œufs' }, 'Blanc seul': { at: EGG, n: 'Blanc d’œuf' }, 'Bol de pop-corn': { at: [3], n: 'Pop-corn', cl: '80 g, ', each: 1 }, 'Bière 24 cl': { at: [4] }, 'Bière 33 cl': { at: [4] }, Vin: { at: [4], cl: '12,5 cl, ' }, Pastis: { at: [4], cl: '2 cl, ' }, Capsule: { at: [5], n: 'Café ou thé sans sucre', g: 40 }, 'Cuillère de sucre': { at: [5], n: 'Sucre' }, Protéine: { at: [6], n: 'Whey, protéine en poudre', cl: '30 g, ' }, Créatine: { at: [6], cl: '5 g, ' } };
 const sip = k => { const { at, n = k, g } = SIPS[k], f = C.known(n); return { ...C.portion(f, g || f.u.g), ...(at[0] > 4 && { cup: at[0] - 4 }) }; };
@@ -476,7 +554,7 @@ function sips(l, i) { // la liste d'une ligne : seulement ce qui est noté, ce q
   ).concat(l.filter(q => !all.some(k => isSip(q, k))).map(q => foodLine(q)));
   return (rows.length ? `<ul class="list">${rows.join('')}</ul>` : '<p class="mute">Rien de noté.</p>') + (none.length ? `<div class="taps">${none.map(k => `<button data-sip="${k}" data-in="${i}" aria-label="Ajouter : ${k}">${svg(I.plus)}${k}</button>`).join('')}</div>` : '');
 }
-const dish = (q, now) => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul>${now ? `<button data-ate="${q.i}">J’ai mangé ça</button>` : ''}<button class="txt" data-shift="${q.i}">Autre idée</button>`;
+const dish = q => `<ul class="list">${q.items.map(f => { const u = C.units(f.n, f.g); return `<li><span>${esc(f.n)}</span><small>${u ? u + ', ' : ''}${f.g} g</small><button class="x" data-never="${esc(f.n)}" aria-label="Ne plus proposer : ${esc(f.n)}">×</button></li>`; }).join('')}</ul><button class="txt" data-shift="${q.i}">Autre idée</button>`;
 const shopList = x => C.shopping(Array.from({ length: 7 }, (_, i) => C.menu(x.t, likes(x.p), C.dayNum(x.T) + i, turns())));
 const weight = g => g >= 1000 ? fr(g / 1000, 2) + ' kg' : g + ' g';
 const shopHtml = x => `<ul class="list">${shopList(x).map(q => `<li><span>${esc(q.n)}</span><small>${q.u}</small><b>${weight(q.g)}</b></li>`).join('')}</ul><button data-a="shop">Copier la liste</button>`; // poids crus
@@ -504,7 +582,7 @@ function card(s) { // plusieurs repas d'un coup : une ligne de texte chacun, les
   const l = kept(s), t = C.total(l), by = spread(l), only = new Set(l.map(q => q.d)).size === 1 && l[0].d, many = spoken(s) && by.length > 1, when = where(by.length === 1 ? by[0] : { d: s.d, i: s.m }), said = !s.desc ? '' : `<p class="mute said">« ${esc(s.desc)} »</p>`;
   const box = body => `<div class="shot${s.weigh ? ' kg' : ''}" id="shot-${s.id}">${body}</div>`, top = (h, body) => `<div class="top">${s.src ? `<span class="pics n${pics(s).length}">${pics(s).map(u => `<img src="${esc(u)}" alt="Ton image">`).join('')}</span>` : ''}<div><h3>${h}</h3>${body}</div></div>`;
   const say = (label, hint, go) => `<form data-shot="${s.id}"><label>${label}<input id="say-${s.id}" autocomplete="off" enterkeyhint="send" placeholder="${hint}" value="${esc(s.fix)}"></label><button${s.ids || s.idle ? '' : ' class="go"'}>${go}</button>${s.ids || s.idle ? '' : `<button type="button" class="txt" data-shut="${s.id}">Retirer</button>`}</form>`;
-  const add = s.weigh || sample === null || canImg <= pics(s).length ? '' : s.pre != null && s.ids && !s.busy ? `<button data-redo="${s.id}">Réessayer</button>` : pics(s).length === 1 || s.desc && !s.src ? `<button data-add="${s.id}">${svg(I.pic)}Ajouter une image</button>` : ''; // la commande après la photo du bol, ou l'inverse
+  const add = s.weigh || sample === null || canImg <= pics(s).length ? '' : s.pre != null && s.ids && !s.busy ? `<button data-redo="${s.id}">Réessayer</button>` : pics(s).length === 1 || s.desc && !s.src ? `<button data-add="${s.id}">${svg(I.cam)}Ajouter une photo</button>` : ''; // la commande après la photo du bol, ou l'inverse
   if (s.busy) return box(`${top(s.weigh ? 'Claude lit ta pesée…' : s.photo ? `Claude regarde ${s.photo > 1 ? 'tes images' : 'ton image'}…` : 'Claude calcule…', said + '<p class="mute">Ça se note tout seul, tu peux continuer.</p>')}${s.weigh || !s.photo || s.desc ? '' : `<form class="add" data-shot="${s.id}"><label>Quelque chose à préciser\u00a0?<input id="say-${s.id}" autocomplete="off" enterkeyhint="send" placeholder="avec du blanc de poulet en plus" value="${esc(s.fix)}"></label><button>Envoyer</button></form>`}${add}<button class="txt" data-stop="${s.id}">Arrêter</button>`);
   if (!s.ids && s.weigh) return box(`${top('Rien de noté', `<p>${esc(s.err)}</p>`)}<form data-shot="${s.id}"><button class="go">Réessayer</button><button type="button" class="txt" data-shut="${s.id}">Retirer</button></form>`);
   if (!s.ids && s.idle) return box(`${top('Rien à ajouter', `${said}<p>${esc(s.err)}</p>`)}<button class="go" data-shut="${s.id}">C’est bon</button>${fold('fix-' + s.id, 'Corriger', say('Dis-le autrement', 'à midi j’ai oublié un yaourt', 'Réessayer'))}`);
@@ -518,7 +596,7 @@ function card(s) { // plusieurs repas d'un coup : une ligne de texte chacun, les
   return box(`${top(l.length ? `${many ? 'Noté' : when}\u00a0: ${fr(t.kcal, 0)}\u00a0kcal` : s.off?.length ? 'C’est corrigé' : 'Rien de gardé', many ? by.map(q => `<p><b>${where(q)}\u00a0:</b> ${esc(what(q.l))}</p>`).join('') : l.length ? `<p>${esc(cap(what(l)))}.</p>` : '')}
     ${s.err ? `<p><b>${esc(s.err)}</b></p>` : ''}${(l.length || s.off?.length) && (s.same || s.note) ? `<p class="mute">${s.same ? 'Ce repas était déjà noté : il est mis à jour, pas compté deux fois. ' : ''}${s.note ? esc(dot(s.note)) : ''}</p>` : ''}
     <button class="go" data-shut="${s.id}">C’est bon</button>${only && only !== (tab() === 'repas' && foodDay || today()) ? `<button data-day="${only}" data-in="${by.length === 1 ? by[0].i : ''}">Voir ${only === today() ? 'aujourd’hui' : nice(only)}</button>` : ''}${add}
-    ${fold('fix-' + s.id, 'Corriger', `${say('Dis ce qui change', 'c’était du bœuf, j’ai laissé la moitié du riz', 'Recalculer')}${l.length && !many ? `<ul class="list">${l.map(q => foodLine(q, 'c')).join('')}</ul>` : ''}${many || !l.length && s.off ? '' : `<div class="fields">${by[0]?.i > 4 ? '' : `<label>Repas<select id="shm-${s.id}" data-shm="${s.id}">${opt(Object.fromEntries(MEAL.map((m, i) => [i, m])), s.m)}</select></label>`}<label>Jour<input type="date" id="shd-${s.id}" data-shd="${s.id}" value="${s.d}" max="${today()}"></label></div>`}${l.length || s.off?.length ? `<button class="txt" data-none="${s.id}">${s.off?.length ? 'Annuler ce message' : 'Tout retirer'}</button>` : ''}${s.photo && !s.desc ? '<p class="mute">Portions plus justes avec une photo de dessus, assiette entière.</p>' : ''}`)}`);
+    ${fold('fix-' + s.id, 'Corriger', `${say('Dis ce qui change', 'c’était du bœuf, j’ai laissé la moitié du riz', 'Recalculer')}${l.length && !many ? `<ul class="list">${l.map(q => foodLine(q, 'c')).join('')}</ul>` : ''}${many || !l.length && s.off ? '' : `<div class="fields">${by[0]?.i > 4 ? '' : `<label>Repas<select id="shm-${s.id}" data-shm="${s.id}">${opt(Object.fromEntries(MEAL.map((m, i) => [i, m])), s.m)}</select></label>`}<label>Jour<input type="date" id="shd-${s.id}" data-shd="${s.id}" value="${s.d}" min="${C.addDays(today(), -730)}" max="${today()}"></label></div>`}${l.length || s.off?.length ? `<button class="txt" data-none="${s.id}">${s.off?.length ? 'Annuler ce message' : 'Tout retirer'}</button>` : ''}${s.photo && !s.desc ? '<p class="mute">Portions plus justes avec une photo de dessus, assiette entière.</p>' : ''}`)}`);
 }
 const cards = (weigh, max = 1 / 0) => shots.filter(s => alive(s) && (!weigh || s.weigh) && (s.busy || !s.ids || Date.now() - s.done < max)).map(card).join(''), board = s => main.querySelector(s.weigh ? '#shots' : '#shots:not(.only)'); // board : où sa carte s'affiche. « Ta pesée » ne montre que les pesées
 function paint(s, show) { // la carte d'un envoi change : la page suit, sans couper une saisie en cours
@@ -558,16 +636,17 @@ async function join(s, files) { // une image de plus pour ce repas, sa commande 
   if (ok.length) { raw.set(s, [...was, ...ok]); Object.assign(s, { src, photo: src.length, pre: s.pre ?? n }); } else toast(AIERR.image_rejected);
   if (ok.length || !s.ids) ask(s); else { s.busy = false; keepShots(); paint(s); }
 }
+const within = (p, stop) => new Promise((ok, no) => { let n = 0; const t = setInterval(() => { if (++n > 20) { no({ code: 'slow' }); stop?.(); } }, 5000); Promise.resolve(p).then(ok, no).finally(() => clearInterval(t)); }); // cent secondes, téléphone allumé : verrouillé, le compte s'arrête
 async function ask(s, again) { // une demande à la fois par repas, et pour des images proches : la suivante sait ainsi ce qui vient d'être noté, et ne le compte pas deux fois. again : il réessaie, or claude.ai redonne la même réponse à la même demande pendant 5 minutes
   const ctl = new AbortController(), prev = [...line.values()].filter(({ s: q }) => q.weigh || s.weigh ? q.weigh && s.weigh : spoken(q) || spoken(s) || q.d === s.d && (q.m === s.m || close(q.at, s.at))).map(q => q.wait); // un message dit peut toucher n'importe quel repas : il attend tout le monde
   let end, r, had = [], day = [], on = null; // day : les lignes que Claude a eues sous les yeux, dans l'ordre de leurs numéros. on : pour un message, les jours dont il parle
   line.set(ctl, { s, wait: new Promise(ok => end = () => { line.delete(ctl); ok(); }) }); ctl.signal.addEventListener('abort', () => end());
   asks.get(s.id)?.abort(); asks.set(s.id, ctl); s.busy = true; s.err = ''; s.idle = false; keepShots(); paint(s);
   try {
-    await asking; if (!sample) throw { code: 'sampling_disabled' }; await Promise.all(prev); if (ctl.signal.aborted) throw { code: 'cancelled' };
+    await within(asking); if (!sample) throw { code: 'sampling_disabled' }; await Promise.all(prev); if (ctl.signal.aborted) throw { code: 'cancelled' };
     const src = pics(s).slice(0, canImg), photo = src.length, own = kept(s), anew = s.pre != null && photo, l = anew ? [] : own, near = mealsOf(s.d).filter(q => !q.cup && !own.some(k => k.id === q.id)), far = q => Math.abs(q.pic - s.at), by = near.filter(q => slotOf(q) !== s.m && close(q.pic, s.at)), pic = Math.min(...by.map(far)); // anew : une image s'est ajoutée, tout se recompte. by : l'image la plus proche, notée à un autre repas. Les cafés touchés un par un n'y sont pour rien
     if (!l.length) had = near.filter(q => slotOf(q) === s.m || by.includes(q) && far(q) === pic);
-    const say = (text, l) => sample.json(text, { signal: ctl.signal, ...(again && { cache: false }), ...(photo ? { images: l.map(blob) } : {}) }).catch(e => { const r = e?.code === 'invalid_json' && C.salvage(e.text); if (r) return r; throw e; }), send = async (o, l) => C.plateRead(await say(o.desc ? C.sayAsk(o) : C.plateAsk(o), l)); // réponse abîmée : l'app garde tout ce qui s'y lit
+    const say = (text, l) => within(sample.json(text, { signal: ctl.signal, ...(again && { cache: false }), ...(photo ? { images: l.map(blob) } : {}) }), () => ctl.abort()).catch(e => { const r = e?.code === 'invalid_json' && C.salvage(e.text); if (r) return r; throw e; }), send = async (o, l) => C.plateRead(await say(o.desc ? C.sayAsk(o) : C.plateAsk(o), l)); // réponse abîmée : l'app garde tout ce qui s'y lit
     const usual = l => latest().filter(q => q.g > 0 && !l.some(k => k.n === q.n)).slice(0, 25), files = raw.get(s) || []; let o = { photo, zoom: !!files.length && photo < canImg, fix: anew ? told(s).join(' ; ') : s.fix, before: l, note: l.length ? s.note : '', had, meal: MEAL[s.m], plate: profile()?.plate, usual: usual([...own, ...had]) };
     if (!s.weigh && (s.desc || !photo)) { // un message : Claude a sous les yeux tout ce qui est noté ce jour-là, et les jours qu'il nomme. Rien ne se compte deux fois. Les autres jours, il les a aussi, pour comprendre « comme hier »
       const desc = s.desc || s.fix, fix = s.desc ? s.fix : '', named = C.daysIn(`${desc} ${fix}`), days = Object.keys(named).length || s.d !== today() && /aujourd.?hui/i.test(desc + fix) ? { 'aujourd’hui': today(), ...named } : null; on = [...new Set([s.d, ...own.map(q => q.d), ...Object.values(days || {})])].sort(); day = on.flatMap(d => mealsOf(d).sort((a, b) => rowOf(a) - rowOf(b)));
@@ -624,7 +703,7 @@ function render(top) {
   const x = X = ctx(), [t, p] = route(), y = scrollY, a = document.activeElement?.id, kept = top ? {} : typed('form input,form textarea,form select'), on = t === 'reglages' ? 'jour' : t; if (shown !== x.T) foodDay = picked = null; shown = x.T; // un jour passé choisi hier ne sert plus le lendemain
   $('nav').innerHTML = TABS.map(([id, n, d]) => `<a href="#${id === 'seance' && x.draft && t !== id ? 'seance/go' : id}" data-t="${id}"${id === on ? ` aria-current="${p || t !== on ? 'true' : 'page'}"` : ''}>${svg(d)}${n}</a>`).join(''); // séance commencée : l'onglet y ramène tout droit
   document.body.className = t === 'seance' && x.p ? `${p === 'go' ? 'solo' : ''}${restT && (!p || p === 'go') ? ' rest' : ''}`.trim() : ''; // solo : pendant la séance, rien d'autre à l'écran
-  main.innerHTML = V[!x.p && !['corps', 'reglages'].includes(t) ? 'jour' : p ? t + '/' + p : t](x); refill(kept); draw(); fill(); tick(); sumFood();
+  main.innerHTML = V[!x.p && !['corps', 'reglages'].includes(t) ? 'jour' : p ? t + '/' + p : t](x); refill(kept); draw(); fill(); tick(); sumFood(); if (x.p) hold();
   scrollTo(0, top ? 0 : y); if (!top && a) $(a)?.focus({ preventScroll: true });
 }
 const calm = matchMedia('(prefers-reduced-motion:reduce)'), gauge = {};
@@ -638,7 +717,7 @@ const line2 = l => l.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
 // La montagne de « Jour » : ses pesées de l'année montent jusqu'au départ, puis la pente mène au poids visé, là où le soleil se couche. Le paysage reste, c'est lui qui avance
 function peak() {
   const el = $('peak'); if (!el) return;
-  const W = el.clientWidth, H = el.clientHeight, r = X.road, T = X.T, up = H - 146, down = H - 76, col = Math.min(W, 560), gx = (W + col) / 2 - Math.max(58, col * .14), sx = (W - col) / 2 + col * .37, S = r?.d ?? T, now = X.st.w;
+  const W = el.clientWidth, H = el.clientHeight, r = X.road, T = X.T, up = H - 128, down = H - 76, col = Math.min(W, 560), gx = (W + col) / 2 - Math.max(58, col * .14), sx = (W - col) / 2 + col * .37, S = r?.d ?? T, now = X.st.w;
   const log = r ? X.st.kg.filter(q => C.gap(q.d, S) <= 365) : [], past = C.clamp(log.length ? C.gap(log[0].d, S) : 0, 45, 365), total = r ? Math.max(1, C.gap(S, T) + (r.days ?? 0)) : 1, px = d => d <= S ? sx * (1 - C.gap(d, S) / past) : sx + (gx - sx) * C.gap(S, d) / total;
   const smooth = (l, k) => Object.values(mix(l.map(q => [px(q.d), q.v]), k)).map(g => [C.mean(g.map(q => q[0])), C.mean(g.map(q => q[1]))]);
   const old = smooth(log.filter(q => q.d < S), 6), done = smooth(log.filter(q => q.d > S && q.d < T), 4), to = r?.kg ?? 0, at = r ? now : 1, first = r?.from ?? 1, vs = [...old, ...done].map(q => q[1]).concat(at, to, first), hi = Math.max(...vs), span = Math.max(hi - Math.min(...vs), r ? 5 : 1), Y = v => up + (hi - v) / span * (down - up);
@@ -669,7 +748,7 @@ function draw() {
   const x0 = C.dayNum(a[0].d), x1 = C.dayNum(T), avg = a.map(p => ({ d: p.d, v: C.mean(a.filter(q => q.d <= p.d && q.d > C.addDays(p.d, -7)).map(q => q.v)) })), mark0 = X.goals && ahead(X), to = metric === 'w' && X.road ? mark0?.kg ?? X.road.kg : null, aim = to != null && Math.abs(to - X.st.now) < 3 ? to : null, vs = a.map(p => p.v).concat(aim ?? []), lo = Math.min(...vs), hi = Math.max(...vs), room = (hi - lo) || 1;
   const px = d => (C.dayNum(d) - x0) / (x1 - x0 || 1) * (W - side - 12), Y = v => 30 + (hi - v) / room * (H - 92), dots = a.map(p => [px(p.d), Y(p.v)]), pts = avg.map((p, i) => scale && i === a.length - 1 ? dots[i] : [px(p.d), Y(p.v)]), last = pts[pts.length - 1], dp = hi > 99 ? 0 : 1, foot = H - 30;
   const spot = aim == null ? null : [[0, -8], [1, -8], [0, 19], [1, 19]].map(([r, dy]) => ({ r, dy, k: Math.min(26, ...pts.concat(dots).filter(q => r ? q[0] > W - side - 125 : q[0] < side + 125).map(q => Math.abs(q[1] - Y(aim) - dy + 5))) })).reduce((a, b) => b.k > a.k ? b : a); // le nom de la ligne à atteindre se met là où la courbe passe le plus loin : à gauche ou à droite, dessus ou dessous
-  const mark = (f, dy) => { const i = dots.indexOf(dots.reduce((m, q) => f(q[1], m[1]) ? q : m)); return i > dots.length - 4 ? '' : `<text x="${C.clamp(dots[i][0], side + 16, W - side - 20)}" y="${dots[i][1] + dy}" text-anchor="middle">${fr(a[i].v, dp)}</text>`; };
+  const mark = (f, dy) => { const i = dots.indexOf(dots.reduce((m, q) => f(q[1], m[1]) ? q : m)); return i > dots.length - 4 || aim != null && Math.abs(dots[i][1] + dy - 5 - Y(aim)) < 13 ? '' : `<text x="${C.clamp(dots[i][0], side + 16, W - side - 20)}" y="${dots[i][1] + dy}" text-anchor="middle">${fr(a[i].v, dp)}</text>`; };
   el.innerHTML = `<defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--curve);stop-opacity:.34"/><stop offset="1" style="stop-color:var(--curve);stop-opacity:0"/></linearGradient></defs><polygon points="${line2([[pts[0][0], foot], ...pts, [last[0], foot]])}" fill="url(#wash)"/>
     ${aim == null ? '' : `<path d="M0 ${Y(aim)}H${W}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/><text class="aim" x="${spot.r ? W - side : side}" y="${Y(aim) + spot.dy}"${spot.r ? ' text-anchor="end"' : ''}>${mark0 ? cap(month(mark0.end)) : 'Objectif'} ${fr(aim)} kg</text>`}${dots.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="2.2" fill="var(--mute)" opacity=".4"/>`).join('')}
     <polyline points="${line2(pts)}" fill="none" stroke="var(--curve)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${mark((q, m) => q < m, -10)}${mark((q, m) => q > m, 20)}<circle cx="${last[0]}" cy="${last[1]}" r="7" fill="var(--curve)" stroke="var(--bg)" stroke-width="3"/>
@@ -678,6 +757,9 @@ function draw() {
   el.onpointerdown = el.onpointermove = e => { if (e.pointerType !== 'mouse' && !e.buttons) return; const p = e.clientX - el.getBoundingClientRect().left, i = dots.reduce((m, q, i) => Math.abs(q[0] - p) < Math.abs(dots[m][0] - p) ? i : m, 0); $('read').innerHTML = `<path d="M${dots[i][0]} 8V${foot}" stroke="var(--ink)" stroke-width="1" opacity=".5"/><circle cx="${dots[i][0]}" cy="${dots[i][1]}" r="6" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/>`; $('lv').innerHTML = fr(a[i].v, dp) + `<small>${UNIT[metric][1].trim()}</small>`; $('lh').textContent = cap(nice(a[i].d)); };
   el.onpointerup = el.onpointerleave = el.onpointercancel = off;
 }
+// Le repos et l'exercice en cours survivent à une page rechargée en pleine séance
+let held = ''; function hold() { const v = restT || at ? JSON.stringify({ restT, restAll, at, key: X.key }) : ''; if (v === held) return; held = v; if (v) ls.set('repos', v); else ls.del('repos'); }
+function resume() { const q = ls.json('repos'); if (!q) return; if (q.restT > Date.now() - 3e5) { restT = q.restT; restAll = q.restAll || 1; } if (q.at && ctx().key === q.key) at = q.at; }
 function tick() { const e = $('restv'); if (!restT || !e) return; const s = Math.ceil((restT - Date.now()) / 1000); e.textContent = s > 0 ? `Repos ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'C’est reparti'; e.previousElementSibling.style.transform = `scaleX(${C.clamp((restT - Date.now()) / restAll, 0, 1)})`; }
 setInterval(() => { tick(); asleep(); }, 500);
 // Pendant un exercice, l'écran reste allumé : plus à déverrouiller le téléphone entre deux séries. Dix minutes sans y toucher, et il se verrouille comme d'habitude
@@ -715,6 +797,7 @@ const AIERR = {
   not_granted: 'Claude n’est pas autorisé sur cette page. Recharge-la pour pouvoir l’autoriser.',
   rate_limited: 'Limite d’utilisation de Claude atteinte : réessaie plus tard.', session_expired: 'Reconnecte-toi à Claude, puis réessaie.',
   images_unavailable: 'Les images ne passent pas ici : décris le repas avec des mots.', image_rejected: 'Image illisible : essaie avec une autre.',
+  slow: 'Claude met trop de temps à répondre. Ton envoi est gardé : réessaie.',
   invalid_json: 'Claude n’a pas su estimer ce repas : réessaie, ou aide-le avec des mots.', refused: 'Claude n’a pas répondu à cette demande : réessaie.', empty_completion: 'Claude n’a pas répondu à cette demande : réessaie.'
 };
 const WEIGHERR = { images_unavailable: 'Les images ne passent pas ici : tape ton poids.', invalid_json: 'Claude n’a pas su lire cette image : réessaie, ou tape ton poids.' };
@@ -723,13 +806,13 @@ const copy = async (text, ok) => { try { await navigator.clipboard.writeText(tex
 let onto = null; // la carte qui attend une image de plus, ou 'joint' : le message en cours
 const pick = id => { const e = $(id); e.value = ''; e.click(); }; // ouvre l'appareil photo ou la photothèque
 const ACT = {
-  cam() { pick('cam'); }, pics() { onto = null; pick('pics'); }, clip() { onto = 'joint'; pick('pics'); }, scale() { pick('scale'); },
+  pics() { onto = null; pick('pics'); }, clip() { onto = 'joint'; pick('pics'); }, scale() { pick('scale'); },
   undo() { undo?.(); $('toast').className = ''; render(); },
-  norest() { restT = null; render(); }, more() { restT = Math.max(restT, Date.now()) + 30000; restAll = Math.max(restAll, restT - Date.now()); tick(); },
+  norest() { restT = null; render(); }, more() { restT = Math.max(restT, Date.now()) + 30000; restAll = Math.max(restAll, restT - Date.now()); tick(); hold(); },
   allback() { const { no } = profile(); setProfile({ no: [] }); render(); toast('Tout est remis', () => setProfile({ no })); },
   nofood() { food = null; render(); $('f-n')?.focus(); },
   next() { at = later(X, here(X)) || 'tap'; fix = null; render(true); }, back() { at = null; render(true); }, // back : du tapis aux exercices passés
-  fixed() { const w = ui('s-' + X.key)?.v?.[fix] || {}, bad = wrong(X.s.ex.find(e => fix.startsWith(e.id + '-')), C.num(w.kg) ?? 0, Math.round(C.num(w.reps) ?? 0)); if (bad) return toast(cap(bad)); fix = null; render(); },
+  fixed() { const w = ui('s-' + X.key)?.v?.[fix] || {}, bad = wrong(X.s.ex.find(e => fix.startsWith(e.id + '-')), C.num(w.kg) ?? 0, Math.round(C.num(w.reps) ?? 0)); if (bad) return toast(cap(bad)); if (much(X.s.ex.find(e => fix.startsWith(e.id + '-')), C.num(w.kg) ?? 0, Math.round(C.num(w.reps) ?? 0), fix)) return; fix = null; render(); },
   now() { setUi('s-' + X.key, { v: ui('s-' + X.key).v, d: today() }); render(); },
   clear() { const id = 's-' + X.key, old = ui(id); drop(id); restT = at = fix = null; render(true); toast('Saisie effacée', () => setUi(id, old)); },
   cycle() { const old = profile().start, r = ctx().road, aim = r ? { kg: r.kg, d: r.d } : profile().aim; setProfile({ start: C.addDays(today(), lifts()[0]?.d === today() ? 1 : 0), aim }); render(); toast('Cycle redémarré en semaine 1', () => setProfile({ start: old })); }, // l'objectif, lui, ne bouge pas
@@ -755,16 +838,15 @@ const ACT = {
     }
     if (!ex.length) return toast('Valide au moins une série avant de terminer');
     const min = Math.round(walked(v)); if (min < 0 || min > 180) { at = 'tap'; goTo('seance/go', () => $('reps-tap').focus()); return toast(`Tapis : ${fr(min, 0)} min semble faux`); }
-    const top = n => Math.max(0, ...histOf(x.L, n).filter(h => !h.deload).flatMap(h => h.sets.map(C.e1rm))), pr = x.prog.deload ? [] : ex.filter(e => C.KIND[e.n] !== 'c' && top(e.n) > 0 && Math.max(...e.sets.map(C.e1rm)) > top(e.n) + .01).map(e => e.n);
-    const id = uid(), k = mk('lift-', d), old = ui('s-' + x.key); put(k, id, { d, at: Date.now(), name: x.key, ...(x.prog.deload ? { deload: true } : {}), ...(min ? { run: { min } } : {}), ex });
-    drop('s-' + x.key); drop('pick'); restT = at = fix = null; goTo('jour');
-    toast(pr.length ? `Séance enregistrée. Record : ${pr[0]}${pr.length > 1 ? ` et ${plural(pr.length - 1, 'autre')}` : ''}` : 'Séance enregistrée', () => { put(k, id, { del: 1 }); setUi('s-' + x.key, old); setUi('pick', { d: today(), n: x.key }); });
+    const id = uid(), k = mk('lift-', d), old = ui('s-' + x.key), dur = old.a && d === x.T ? Math.round((Date.now() - old.a) / 6e4) : 0; put(k, id, { d, at: Date.now(), name: x.key, ...(x.prog.deload ? { deload: true } : {}), ...(min ? { run: { min } } : {}), ...(dur >= 15 && dur <= 240 && { dur }), ex }); // dur : de la première série au dernier bouton, si tout a été noté sur place
+    drop('s-' + x.key); drop('pick'); restT = at = fix = null; saved = id; goTo('seance/bilan');
+    toast('Séance enregistrée', () => { put(k, id, { del: 1 }); setUi('s-' + x.key, old); setUi('pick', { d: today(), n: x.key }); saved = null; goTo('seance/go'); });
   },
   async coach() {
     const x = ctx(), wk = Object.entries(x.intake).filter(([d]) => d > C.addDays(x.T, -14)).sort();
     const data = { date: x.T, profil: { sexe: x.p.sex, age: x.p.age, taille: x.p.height, annees_de_musculation: x.p.years ?? 3, seances_par_semaine: x.p.freq, repartition: 'Push, Pull, Legs, puis Haut le quatrième jour de la semaine, Bas s’il y en a un cinquième', materiel: x.p.equip }, mesures: { ...x.st, kg: undefined, log: undefined }, objectif: x.road && { poids_vise: x.road.kg, depuis: x.road.d, poids_au_depart: x.road.from, reste_kg: x.road.left, arrivee_prevue: x.road.eta }, objectif_du_mois: x.goals && { poids: step(x).kg, avant_le: step(x).end, atteint_le: step(x).done }, cible: x.t, repas_par_jour: Object.fromEntries(wk), cycle: { semaine: x.prog.week + 1, phase: x.prog.phase }, series_par_muscle: x.prog.volume, seances: x.L.slice(0, 8).map(l => ({ date: l.d, nom: l.name, decharge: !!l.deload, tapis: l.run?.min || 0, exercices: l.ex })) };
     busy = true; coach = ''; render();
-    try { const r = await sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. "objectif" est le poids visé, "objectif_du_mois" l'étape en cours : dis où elle en est de cette étape et ce qui l'en rapproche le plus, sans pousser à perdre plus vite pour tenir la date. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : now = dernière pesée en kg, le jour wd ; c'est le poids que l'app lui montre, cite celui-là. w = moyenne sur 7 jours, fat = dernière masse grasse en %, bf = moyenne sur 14 jours, rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, sd = date des derniers pas connus, pulseUp = hausse du pouls au repos en deux mois (by, en battements). La semaine qui suit "depuis", le poids perdu est surtout de l'eau, que la balance compte en masse maigre. Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues, "tapis" = minutes de marche en fin de séance.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } }); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
+    try { const r = await within(sample(`Tu es coach de musculation et de nutrition. Fais le bilan de cette personne en français, tutoiement, texte simple sans markdown, 180 mots au plus : 1) ce que disent les données, 2) les deux ou trois changements prioritaires pour les 7 prochains jours, chiffrés. N'invente aucune donnée ; dis ce qui manque. "cible" est calculée par l'app d'après ces mesures : reprends ses chiffres au lieu d'en donner d'autres, sauf si les données la contredisent, et dis alors pourquoi. "objectif" est le poids visé, "objectif_du_mois" l'étape en cours : dis où elle en est de cette étape et ce qui l'en rapproche le plus, sans pousser à perdre plus vite pour tenir la date. L'impédancemétrie est imprécise. Pas de déficit agressif ni de diagnostic médical ; si un signe inquiète, conseille un professionnel. Dans "mesures" : now = dernière pesée en kg, le jour wd ; c'est le poids que l'app lui montre, cite celui-là. w = moyenne sur 7 jours, fat = dernière masse grasse en %, bf = moyenne sur 14 jours, rate = kg par semaine, comp = variation de masse grasse (fat) et maigre (lean) en kg, sd = date des derniers pas connus, pulseUp = hausse du pouls au repos en deux mois (by, en battements). La semaine qui suit "depuis", le poids perdu est surtout de l'eau, que la balance compte en masse maigre. Dans "repas_par_jour" : p = protéines en g, n = nombre de repas notés, un jour avec peu de repas est incomplet. "rir" = répétitions en réserve prévues, "tapis" = minutes de marche en fin de séance.\nDonnées : ${JSON.stringify(data)}`, { onText: ({ text }) => { coach = text; const e = $('coach'); if (e) e.textContent = text; } })); coach = r.text + (r.truncated ? '\n(réponse coupée)' : ''); }
     catch (e) { coach = e?.text ? e.text + '\n(réponse interrompue)' : aiError(e); if (!sample) toast(coach); }
     busy = false; soft();
   }
@@ -774,31 +856,42 @@ function tuned(q) { // le dessin et les prévisions suivent le nombre
   if (q.id === 'a-kg') $('aimed').innerHTML = aimed(X, kg);
 }
 const showMeal = m => { opened.add('m-' + m); return () => { const el = $('m-' + m); el?.scrollIntoView({ block: 'nearest' }); el?.querySelector('.list')?.lastElementChild.scrollIntoView({ block: 'nearest' }); }; }; // après un ajout, le repas s'ouvre sur ce qui vient d'être noté
+const bring = e => e?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); // ce qui vient de s'ouvrir ne reste pas sous la barre du bas
 const reach = () => main.querySelector('.act .go')?.scrollIntoView({ block: 'nearest' }); // le bouton de la série ne reste jamais sous la barre du repos
+// Un doigt qui touche deux fois ne valide pas deux séries et ne note pas deux repas : au même endroit, un autre bouton vient de prendre la place
+let last = 0; const twice = () => Date.now() - last < 350, took = () => { last = Date.now(); };
 document.addEventListener('click', e => {
   if (e.target.matches('.pick input') && matchMedia('(pointer:fine)').matches) try { e.target.showPicker(); } catch {} // à la souris, un champ date transparent ne s'ouvre pas tout seul
   if (e.target.closest('a[href^="#"]')) spot[location.hash || '#jour'] = scrollY;
-  const f = e.target.closest('summary')?.parentElement; if (f) opened[f.open ? 'delete' : 'add'](f.id);
+  const f = e.target.closest('summary')?.parentElement; if (f) { opened[f.open ? 'delete' : 'add'](f.id); if (!f.open) requestAnimationFrame(() => bring(f)); }
   const b = e.target.closest('button'); if (e.target.closest('#toast') && !b) $('toast').className = ''; if (!b) return; const D = b.dataset; // un toucher ferme le message
   if (D.a) return void ACT[D.a](); if (D.go) return void (D.go === 'repas/noter' ? goTo(D.go, dictate, true) : goTo(D.go));
   if (D.at) { at = D.at; fix = null; goTo('seance/go'); }
   if (D.fix) { fix = D.fix; render(true); reach(); }
   if (D.metric) { metric = D.metric; render(); }
   if (D.by) { // − et + partent de la valeur affichée, saisie ou proposée
-    const q = $(D.for), v = C.num(q.value) ?? C.num(q.placeholder) ?? 0, e = q.dataset.f === 'kg' && X.s.ex.find(e => q.dataset.d.startsWith(e.id + '-')), by = D.by * (e ? C.step(e, v, histOf(X.L, e.name)) : 1), to = !v && D.from ? +D.from : Math.max(e || q.id === 'reps-tap' ? 0 : 1, v + by); if (to === v) return;
+    const q = $(D.for), v = C.num(q.value) ?? C.num(q.placeholder) ?? 0, e = q.dataset.f === 'kg' && X.s.ex.find(e => q.dataset.d.startsWith(e.id + '-')), by = D.by * (e ? C.step(e, v, C.hist(X.L, e.name)) : 1), to = !v && D.from ? +D.from : Math.max(e || q.id === 'reps-tap' ? 0 : 1, v + by); if (to === v) return;
     q.value = fr(to, 2); if (q.dataset.d) edit(X.key, v => { (v[q.dataset.d] ??= {})[q.dataset.f] = q.value; }, true); tuned(q);
   }
   if (D.done) {
+    if (twice()) return;
     const k = D.done, w = ui('s-' + X.key)?.v?.[k] || {}, id = k.split('-')[0], reps = Math.round(C.num(w.reps) ?? +D.reps), bad = wrong(X.s.ex.find(e => e.id === id), C.num(w.kg) ?? +D.kg, reps);
     if (bad) { $((reps > 0 && reps <= 100 ? 'kg-' : 'reps-') + k).focus(); return toast(cap(bad)); }
+    const e = X.s.ex.find(e => e.id === id), set = { kg: C.num(w.kg) ?? +D.kg, reps }; if (much(e, set.kg, reps, k)) return;
     edit(X.key, v => { const q = (v[k] ??= {}); q.ok = true; if (C.num(q.kg) == null) q.kg = D.kg.replace('.', ','); if (C.num(q.reps) == null) q.reps = D.reps; });
-    X = ctx(); const over = ended(X.s.ex.find(e => e.id === id), X.draft.v); if (over) at = later(X, id) || null; restAll = D.rest * 1000; restT = over && here(X) === 'tap' ? null : Date.now() + restAll; render(over); if (!over) reach(); // exercice fini : passe au suivant
+    X = ctx(); const over = ended(X.s.ex.find(e => e.id === id), X.draft.v); if (over) at = later(X, id) || null; restAll = D.rest * 1000; restT = over && here(X) === 'tap' ? null : Date.now() + restAll; took(); render(over); if (!over) reach(); // exercice fini : passe au suivant
+    const won = feat(X, e, +k.split('-')[1], set); if (won?.top) cheer(e.name, set, won.was);
   }
   if (D.undone) { const k = D.undone, id = 's-' + X.key, old = ui(id); edit(X.key, v => { delete v[k]; }); fix = null; render(); toast('Série enlevée', () => setUi(id, old)); }
   if (D.who) { const go = pending.done; pending = null; try { imported(go(+D.who)); } catch (e) { say(e.message); } render(); }
   if (D.dell) { const l = lifts().find(q => q.id === D.dell), k = mk('lift-', l.d), { id, ...v } = l; put(k, id, { del: 1 }); render(); toast('Séance supprimée', () => put(k, id, v)); }
   if (D.addset) { const [id, i] = D.addset.split('|'); mend(id, ex => { ex[i].sets.push({ ...ex[i].sets.at(-1) }); }); render(); }
   if (D.delset) { const [id, i, j] = D.delset.split('|'), back = mend(id, ex => { if (ex.length < 2 && ex[i].sets.length < 2) return 'c’est la dernière série : supprime plutôt la séance'; ex[i].sets.splice(j, 1); }); render(); if (back) toast('Série enlevée', back); }
+  if (D.idea) { const i = +D.idea; if (location.hash === '#repas/menu') { plan3 = i; render(); } else goTo('repas/menu', () => { plan3 = i; render(true); }); }
+  if (D.skip) { const old = ui('skip'); setUi('skip', { d: today(), a: [...putOff(), D.skip] }); render(); toast('Remis à plus tard', () => setUi('skip', old || { d: '', a: [] })); }
+  if (D.top) { if (twice()) return; const { say, ...q } = extra(ctx()), id = uid(); relog({ id, ...q, d: today(), m: nowSlot(), at: Date.now() }); took(); render(); toast(`Noté\u00a0: ${q.n}`, () => unlog(id)); }
+  if (D.tile) { const id = 'm-' + D.tile, on = !opened.has(id); for (const i of [4, 5, 6]) opened.delete('m-' + i); if (on) opened.add(id); render(); bring($(id)); }
+  if (D.week) { week = Math.max(0, week + +D.week); render(true); }
   if (D.delf) { const q = unlog(D.delf); render(); toast('Aliment supprimé', () => relog(q)); }
   if (D.add) { onto = D.add; pick('pics'); }
   if (D.unclip) { tray.splice(+D.unclip, 1); keepTray(); showTray(); }
@@ -815,15 +908,14 @@ document.addEventListener('click', e => {
   if (D.new) { food = fresh($('f-n').value); render(true); $('f-kcal').focus(); }
   if (D.span) { span += +D.span; picked = null; return render(); } if (D.bar) { picked = picked === D.bar ? null : D.bar; return render(); }
   if (D.day) { const kept = typed('form input'); goTo('repas', () => { foodDay = D.day >= today() ? null : D.day; if (D.in) opened.add('m-' + D.in); render(true); refill(kept); if (D.in) $('m-' + D.in).scrollIntoView({ block: 'nearest' }); }); }
-  if (D.same) { const [d, m] = [D.same.slice(0, 10), +D.same.slice(10)], to = nowSlot(); addFood(eats(d, m).filter(q => !apart(q)), fday(), to); after = showMeal(to); render(); }
-  if (D.again) { const q = latest().find(q => q.n === D.again), m = nowSlot(); addFood([q], fday(), m); after = showMeal(m); render(); }
+  if (D.same) { if (twice()) return; const [d, m] = [D.same.slice(0, 10), +D.same.slice(10)], to = D.in ? +D.in : nowSlot(), l = eats(d, m).filter(q => !apart(q)), on = tab() === 'jour' ? today() : fday(); addFood(l, on, to, mealDone(to, l)); took(); if (tab() === 'jour') render(); else goTo('repas', showMeal(to)); } // depuis « Jour », on y reste : la carte passe à la suite
+  if (D.again) { if (twice()) return; const q = latest().find(q => q.n === D.again), m = nowSlot(); addFood([q], fday(), m); took(); after = showMeal(m); render(); }
   if (D.sip) { relog({ id: uid(), ...sip(D.sip), d: fday(), m: D.in < 4 ? +D.in : nowSlot(), at: Date.now() }); render(); }
   if (D.unsip) { const { g } = sip(D.unsip), q = eats(fday(), +D.in).filter(q => isSip(q, D.unsip)).at(-1); if (q?.g > g * 1.5) relog(scaled(q, q.g - g)); else if (q) unlog(q.id); render(); } // deux bières notées d'un coup : une de moins
-  if (D.copy) { opened.delete('m-' + D.copy); addFood(eats(C.addDays(fday(), -1), +D.copy), fday(), +D.copy); render(); }
   if (D.else) goTo('repas/noter', () => { foodMeal = +D.else; render(true); dictate(); }, true);
   if (D.say) tell($('f-n').value);
-  if (D.ate) { const x = ctx(), q = ideas(x).find(q => q.i === +D.ate); addFood(q.items, x.T, q.i); goTo('repas', showMeal(q.i)); }
-  if (D.shift) { const a = turns(); setUi('shift', { a: [0, 1, 2, 3].map(i => (a[i] || 0) + (i === +D.shift ? 1 : 0)) }); render(); }
+  if (D.ate) { if (twice()) return; const x = ctx(), [i, n] = D.ate.split('|').map(Number), q = three(x, lack(x), i).find(q => q.s === n); addFood(q.items, x.T, i, mealDone(i, q.items)); took(); goTo('repas', showMeal(i)); }
+  if (D.shift) { const a = turns(), n = main.querySelector('.idea') ? 3 : 1; setUi('shift', { a: [0, 1, 2, 3].map(i => (a[i] || 0) + (i === +D.shift ? n : 0)) }); render(); }
 });
 document.addEventListener('focusin', e => { const q = e.target, was = q.value; if (q.matches('[data-d],[data-fg],[data-run],[data-set],#f-g')) setTimeout(() => document.activeElement === q && q.value === was && q.select()); }); // toucher un nombre le sélectionne : ce qu'on tape le remplace. Déjà tapé : on n'y touche plus
 document.addEventListener('toggle', e => { if (e.target.id) opened[e.target.open ? 'add' : 'delete'](e.target.id); }, true);
@@ -836,23 +928,23 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const el = e.target, D = el.dataset, now = () => { el.blur(); render(); };
   if (el.id === 'pick') { setUi('pick', { d: today(), n: el.value }); at = fix = null; now(); }
-  if (el.id === 'sdate') { setUi('s-' + X.key, { v: ui('s-' + X.key)?.v || {}, d: el.value && el.value <= today() ? el.value : today() }); now(); }
+  if (el.id === 'sdate') { setUi('s-' + X.key, { v: ui('s-' + X.key)?.v || {}, d: el.value && el.value <= today() && near2(el.value) ? el.value : today() }); now(); }
   if (el.id === 'low') { setUi('low', { d: today(), on: el.checked }); render(); }
   if (el.id === 'f-u') { const q = $('f-g'), g = C.num(q.value) * parseFloat(el.dataset.was || initial(el)) / parseFloat(el.value); if (g > 0) q.value = fr(parseFloat(el.value) === 1 ? Math.round(g) : C.round(g, .5) || .5); el.dataset.was = el.value; sumFood(); }
   if (el.id === 'metric' && UNIT[el.value]) { metric = el.value; now(); }
-  if (el.id === 'b-d') { weighDay = el.value; now(); }
-  if (el.id === 'fday') { foodDay = !el.value || el.value >= today() ? null : el.value; now(); }
+  if (el.id === 'b-d') { if (near2(el.value)) weighDay = el.value; now(); }
+  if (el.id === 'fday') { if (near2(el.value)) foodDay = !el.value || el.value >= today() ? null : el.value; now(); }
   if (D.alt) { // les séries déjà faites le suivent : seul le nom était faux. Ce qui n'est que proposé ou tapé valait pour l'autre exercice
     const to = X.s.ex.find(e => e.id !== D.alt && e.name === el.value)?.id, pair = { [D.alt]: to || D.alt, [to]: D.alt }; let n = 0; // to : notées sous le mauvais exercice de la séance, elles changent de place, avec celles de l'autre s'il en a
     if (ui('s-' + X.key)) edit(X.key, v => { const l = Object.entries(v).filter(([k]) => pair[k.split('-')[0]]); for (const [k] of l) delete v[k]; for (const [k, q] of l) if (q.ok) { const [i, j] = k.split('-'); v[pair[i] + '-' + j] = q; n += i === D.alt; } });
     at = D.alt; if (!to) setProfile({ swaps: { ...profile().swaps, [D.alt]: el.value } }); now(); if (n) toast(`${n > 1 ? `Tes ${n} séries passent` : 'Ta série passe'} sur « ${el.value} »`);
   }
-  if (D.fg) { const q = meals()[D.fg], g = C.num(el.value); if (q && g > 0 && g < 5000) relog({ id: D.fg, ...scaled(q, g) }); now(); }
-  if (D.set) { const [k, id, i, j] = D.set.split('|'); mend(id, ex => { const q = ex[i].sets[j], v = C.num(el.value); if (v == null) return 'ce nombre n’est pas lisible'; q[k] = Math.round(v * (k === 'kg' ? 100 : 1)) / (k === 'kg' ? 100 : 1); return wrong({ kind: C.KIND[ex[i].n] }, q.kg, q.reps); }); now(); }
-  if (D.run) { const { id, run, ...v } = lifts().find(l => l.id === D.run), min = Math.round(C.num(el.value) ?? -1); if (min >= 0 && min <= 180) put(mk('lift-', v.d), id, { ...v, ...(min && { run: { min } }) }); now(); }
+  if (D.fg) { const q = meals()[D.fg], g = C.num(el.value); if (q && g > 0 && g <= 3000) relog({ id: D.fg, ...scaled(q, g) }); now(); if (!(g > 0 && g <= 3000)) toast('Entre 1 et 3 000 g'); }
+  if (D.set) { const [k, id, i, j] = D.set.split('|'), v0 = C.num(el.value), back = mend(id, ex => { const q = ex[i].sets[j], v = C.num(el.value); if (v == null) return 'ce nombre n’est pas lisible'; q[k] = Math.round(v * (k === 'kg' ? 100 : 1)) / (k === 'kg' ? 100 : 1); return wrong({ kind: C.KIND[ex[i].n] }, q.kg, q.reps); }); now(); const top = back && k === 'kg' ? tops(lifts().filter(l => l.id !== id), lifts().find(l => l.id === id).ex[i].n) : 0; if (top && v0 > Math.max(top * 1.5, top + 15)) toast(`${fr(v0, 2)} kg ? Vérifie cette charge`, back); }
+  if (D.run) { const { id, run, ...v } = lifts().find(l => l.id === D.run), min = Math.round(C.num(el.value) ?? -1); if (min >= 0 && min <= 180) put(mk('lift-', v.d), id, { ...v, ...(min && { run: { min } }) }); now(); if (min < 0 || min > 180) toast('Entre 0 et 180 minutes'); }
   if (D.shm) { const s = shotOf(D.shm); moveShot(s, s.d, +el.value); now(); }
-  if (D.shd) { const s = shotOf(D.shd); if (el.value && el.value <= today()) moveShot(s, el.value, s.m); now(); }
-  if (['cam', 'pics', 'scale'].includes(el.id) && el.files[0]) { const s = el.id === 'pics' && shotOf(onto); if (s) join(s, [...el.files]); else if (el.id === 'pics' && onto === 'joint') clip([...el.files]); else snap([...el.files], el.id === 'scale'); }
+  if (D.shd) { const s = shotOf(D.shd); if (el.value && el.value <= today() && near2(el.value)) moveShot(s, el.value, s.m); now(); }
+  if (['pics', 'scale'].includes(el.id) && el.files[0]) { const s = el.id === 'pics' && shotOf(onto); if (s) join(s, [...el.files]); else if (el.id === 'pics' && onto === 'joint') clip([...el.files]); else snap([...el.files], el.id === 'scale'); }
   if (el.id === 'file' && el.files[0]) importFile(el.files[0]);
 });
 document.addEventListener('submit', async e => {
@@ -871,8 +963,10 @@ document.addEventListener('submit', async e => {
     e.target.reset(); render(first); toast(first ? 'Programme créé' : 'Réglages enregistrés');
   }
   if (f === 'fbody') { // le poids affiché compte tel quel
-    const o = {}, L = { w: [30, 300], bf: [3, 65], mm: [10, 150] }, T = today(), day = weighDay && weighDay < T ? weighDay : T; for (const k in L) { const q = n('b-' + k) ?? (k === 'w' && C.num($('b-w').placeholder) || null); if (q == null) continue; if (q < L[k][0] || q > L[k][1]) return toast('Une valeur semble fausse, vérifie-la'); o[k] = C.r1(q); }
+    const o = {}, L = { w: [30, 300], bf: [3, 65], mm: [10, 150] }, T = today(), odd = Object.keys(L).find(k => v('b-' + k).trim() && n('b-' + k) == null); if (odd) { $('b-' + odd).focus(); return toast('Ce nombre n’est pas lisible'); }
+    const day = weighDay && weighDay < T ? weighDay : T; for (const k in L) { const q = n('b-' + k) ?? (k === 'w' && C.num($('b-w').placeholder) || null); if (q == null) continue; if (q < L[k][0] || q > L[k][1]) return toast('Une valeur semble fausse, vérifie-la'); o[k] = C.r1(q); }
     if (!Object.keys(o).length) return toast('Saisis ton poids');
+    const was = X.st.wd && C.gap(X.st.wd, T) < 45 ? X.st.now : null; if (o.w && was && Math.abs(o.w - was) > Math.max(5, was * .07) && doubt(`w ${day} ${o.w}`, `${fr(o.w)} kg ? Ta dernière pesée est de ${fr(was)} kg.`)) return;
     addDays({ [day]: o }, true); opened.delete('fat'); goTo(back()[0]);
     toast(o.w && C.odd(days(), C.addDays(T, -365), T).has(day) ? 'Enregistrée, mais ignorée : trop loin de tes autres pesées' : o.w && reached([day]) || 'Pesée enregistrée');
   }
@@ -901,8 +995,10 @@ document.addEventListener('submit', async e => {
   if (s) { const t = v('say-' + s.id).trim().slice(0, 1000); if (!t && (s.ids || s.busy)) return toast(s.ids ? 'Dis ou écris ce qui change' : 'Dis ou écris ce qu’il faut savoir'); if (!s.ids && !spoken(s) && !s.weigh) Object.assign(s, placed(t, s.d, s.m)); s.fix = t; document.activeElement?.blur(); if (pics(s).length && canImg || s.desc || t) ask(s, true); else toast(s.weigh ? 'Renvoie la capture' : 'Dis ou écris ce que tu as mangé'); }
 });
 function turned() { // d'une page à son onglet : le jour choisi reste, et on retrouve sa place
-  page = location.hash; const old = was, then = after; was = route(); after = food = foodMeal = fix = weighDay = null; if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; if (long(was)) { const k = long(old), d = k ? span ? SPAN[k](span)[1] : today() : fday(); picked = null; span = spanOf(was[1], d); } render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
-  if (!calm.matches) [...main.children].forEach((e, i) => e.id !== 'rest' && e.animate?.({ opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, { duration: 260, delay: i * 40, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)' }));
+  page = location.hash; const old = was, then = after; was = route(); after = food = foodMeal = fix = weighDay = week = plan3 = null; sure = ''; if (location.hash !== '#seance/bilan') saved = null; if (location.hash === '#corps/bilan') setUi('seen', { w: C.addDays(C.monday(today()), -7) }); if (was[1] && (old[0] !== was[0] || !old[1])) from = old[0]; if (old[0] !== was[0]) foodDay = null; if (long(was)) { const k = long(old), d = k ? span ? SPAN[k](span)[1] : today() : fday(); picked = null; span = spanOf(was[1], d); } render(true); if (old[0] === was[0] && old[1] && !was[1]) scrollTo(0, spot[location.hash] || 0); then?.();
+  if (calm.matches) return;
+  [...main.children].forEach((e, i) => e.id !== 'rest' && e.animate?.({ opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, { duration: 220, delay: i * 30, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)' }));
+  for (const e of main.querySelectorAll('[data-up]')) { const to = +e.dataset.up, t0 = performance.now(), go = t => { const k = C.clamp((t - t0) / 600, 0, 1); if (!e.isConnected) return; e.textContent = fr(to * (1 - (1 - k) ** 3), 0); if (k < 1) requestAnimationFrame(go); }; requestAnimationFrame(go); } // les chiffres du résumé montent
 }
 // « Repas » se change de jour au doigt, « Semaine » et « Mois » de période : de gauche à droite on remonte le temps, de droite à gauche on revient, jamais plus loin qu'aujourd'hui. La page suit le doigt, puis l'autre jour arrive en face
 const can = by => { const k = long(route()); return k ? by > 0 ? older(X, k) : span > 0 : by > 0 || !!foodDay; }; // y a-t-il quelque chose de ce côté
@@ -930,7 +1026,7 @@ addEventListener('pagehide', flush);
 /* ---------- Démarrage ---------- */
 const keep = () => ({ foodDay, foodMeal, weighDay, span, picked, metric, food, at, fields: typed('input,textarea,select') });
 const boot = d => { if (d?.fields) { ({ foodDay = null, foodMeal = null, weighDay = null, span = 0, picked = null, metric, food = null, at = null } = d); if (!UNIT[metric]) metric = 'w'; render(); refill(d.fields); sumFood(); } }; // nouvelle version de la page : remet l'écran et la saisie en cours
-loading = !!window.claude?.use && !profile(); render();
+loading = !!window.claude?.use && !profile(); if (profile()) resume(); render();
 const hot = window.claude?.hot; hot?.snapshot?.(keep); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 const asking = window.claude?.use ? claude.use('sample').then(async s => { sample = s || null; const q = (await s?.limits().catch(() => null))?.images; canImg = q ? C.clamp(q.maxCount || 1, 1, 4) : 0; }).catch(() => { sample = null; }).then(() => soft()) : null;
 const ready = () => { if (!(synced || solo) || !autoProfile()) return false; toast('Programme créé avec tes données : Push, Pull, Legs, Haut, en salle. À changer dans « Réglages » si besoin'); return true; };

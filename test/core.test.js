@@ -22,7 +22,8 @@ test('pesée aberrante : ignorée, sans masquer un vrai changement', () => {
   const base = C.stats(d, T); A.equal(C.odd(d, back(365), T).size, 0); near(base.rate, -.7, .01);
   for (const i of [0, 3, 12, 27]) { const s = C.stats({ ...d, [back(i)]: { w: 76.5, bf: 12, mm: 70 } }, T); A.deepEqual([...C.odd({ ...d, [back(i)]: { w: 76.5 } }, back(365), T)], [back(i)]); near(s.rate, base.rate, .03); near(s.w, base.w, .11); near(s.bf, 22, .01); A.deepEqual([s.now, s.wd, s.fat, s.mm], i ? [82, T, 22, 60] : [82.1, back(1), 22, 60]); } // le poids affiché non plus ne vient pas d'elle
   const scale = {}; for (let i = 0; i < 40; i++) scale[back(i)] = { w: i < 12 ? 77 : 82 }; near(C.stats(scale, T).w, 77, .01); // nouvelle balance : acceptée une fois confirmée
-  A.equal(C.odd({ [T]: { w: 70 }, [back(4)]: { w: 82 }, [back(8)]: { w: 82 } }, back(365), T).size, 0); // trop peu de voisines pour juger
+  A.equal(C.odd({ [T]: { w: 78 }, [back(4)]: { w: 82 }, [back(8)]: { w: 82 } }, back(365), T).size, 0); // trop peu de voisines pour juger
+  A.deepEqual([...C.odd({ [T]: { w: 182 }, [back(4)]: { w: 82 }, [back(8)]: { w: 82.4 } }, back(365), T)], [T]); // mais 100 kg en quatre jours, c'est une faute de frappe
 });
 test('pouls au repos : une hausse lente est signalée', () => {
   const d = {}; for (let i = 0; i < 91; i++) d[back(i)] = { rhr: i < 14 ? 66 : i < 45 ? 61 : 57 };
@@ -396,4 +397,50 @@ test('semaine et mois : la moyenne laisse de côté aujourd’hui et les jours �
   const r = C.review(eat, '2026-12-18', '2026-12-26', '2026-12-24', 2200); A.equal(r.days.length, 9); A.deepEqual(r.days.filter(q => q.on).map(q => q.d), ['2026-12-20', '2026-12-21', '2026-12-23']);
   A.equal(r.n, 3); near(r.kcal, 4400 / 3, 1e-9); near(r.p, 310 / 3, 1e-9); A.equal(r.alcool, 400); A.equal(r.wet, 2);
   const none = C.review({}, '2026-12-18', '2026-12-24', '2026-12-24', 2200); A.equal(none.n, 0); A.equal(none.alcool, 0); A.equal(none.days.length, 7);
+});
+
+/* ---------- Records, semaine, action du moment ---------- */
+const session = (d, name, ...ex) => ({ id: d + name, d, at: Date.parse(d + 'T18:00:00'), name, ex: ex.map(([n, ...sets]) => ({ n, sets: sets.map(([kg, reps]) => ({ kg, reps })) })) });
+test('séance finie : records, kilos soulevés, écart avec la précédente du même nom', () => {
+  const old = session('2026-12-14', 'Push', ['Développé couché barre', [80, 8], [80, 8]], ['Élévations latérales', [10, 12]]), now = session('2026-12-21', 'Push', ['Développé couché barre', [82.5, 8], [80, 8]], ['Élévations latérales', [10, 12]]), L = [now, session('2026-12-18', 'Pull', ['Rowing barre', [60, 10]]), old];
+  const o = C.outcome(now, L); A.deepEqual(o.pr, [{ n: 'Développé couché barre', set: { kg: 82.5, reps: 8 }, was: { kg: 80, reps: 8 } }]); A.equal(o.sets, 3); A.equal(o.more, 20); A.equal(o.kg - C.lifted(old), 20);
+  A.deepEqual(C.outcome(old, L).pr, []); A.equal(C.outcome(old, L).more, null); A.deepEqual(C.outcome({ ...now, deload: true }, L).pr, []); // première fois, ou semaine allégée : ni record ni reproche
+  A.equal(C.lifted(session(T, 'x', ['Développé couché haltères', [20, 10]])), 400); A.equal(C.lifted(session(T, 'x', ['Développé couché barre', [60, 10]])), 600); // deux haltères de 20, c'est 40
+  A.equal(C.hist(L, 'Développé couché barre')[0].d, '2026-12-21'); A.equal(C.record('b', C.hist([old], 'Développé couché barre'), { kg: 80, reps: 8 }), null); // égaler n'est pas battre
+});
+test('régularité : elle se compte à la semaine, un jour raté n’enlève rien', () => {
+  const on = (...l) => l.map(d => session(d, 'x')).sort((a, b) => a.d < b.d ? 1 : -1), three = m => [0, 2, 4].map(i => C.addDays(m, i)), M = '2026-12-21', w = n => C.addDays(M, -7 * n);
+  A.equal(C.monday(T), M); A.equal(C.monday('2026-12-27'), M); A.equal(C.monday(M), M);
+  let s = C.streak(on(...three(w(3)), ...three(w(2)), ...three(w(1)), M), 4, T); A.deepEqual([s.done, s.goal, s.weeks, s.now], [1, 4, 3, 3]); A.deepEqual(s.week, [true, false, false, false, false, false, false]); // 3 séances sur 4 suffisent, et la semaine en cours ne pénalise pas
+  s = C.streak(on(...three(w(3)), ...three(w(2))), 4, T); A.equal(s.weeks, 2); s = C.streak(on(...three(w(4)), ...three(w(3))), 4, T); A.equal(s.weeks, 0); // une semaine vide met en pause, deux font repartir
+  s = C.streak([], 4, T); A.deepEqual([s.done, s.weeks], [0, 0]); A.equal(C.streak(on(w(1) > '2026-12-19' ? w(1) : '2026-12-19'), 4, T).weeks, 1); // commencer un samedi : une séance suffit
+});
+test('jour de séance : ses habitudes d’abord, sans en demander plus que prévu', () => {
+  const on = (...l) => l.map(d => session(d, 'x')).sort((a, b) => a.d < b.d ? 1 : -1), tue = '2026-12-22', every = [1, 2, 3, 4].flatMap(n => [1, 3, 5, 6].map(i => C.addDays('2026-12-21', i - 7 * n)));
+  A.equal(C.gymDay(on(...every), 4, tue), true); A.equal(C.gymDay(on(...every, tue), 4, tue), false); A.equal(C.gymDay(on(...every), 4, '2026-12-23'), false); A.equal(C.gymDay(on(...every, tue), 4, '2026-12-25'), true); // il ne reste que juste assez de jours
+  A.equal(C.gymDay(on('2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24'), 4, '2026-12-26'), false); A.equal(C.gymHour([]), 18); const l = on('2026-12-21', '2026-12-22', '2026-12-23'); l.forEach(q => { q.at = Date.parse(q.d + 'T12:30:00'); q.dur = 60; }); A.equal(C.gymHour(l), 11.5);
+});
+test('action du moment : une seule, à la bonne heure', () => {
+  const none = [false, false, false, false], left = { kcal: 1500, p: 100 }, at = (h, o = {}) => { const m = C.moment({ h, eaten: none, left, ...o }); return m.k + (m.m ?? '') + (m.early ? '+' : ''); };
+  A.equal(at(8), 'meal0'); A.equal(at(8, { weigh: true }), 'weigh'); A.equal(at(8, { weigh: true, skip: ['weigh'] }), 'meal0'); A.equal(at(9, { weigh: true, eaten: [true, false, false, false] }) === 'weigh', false); A.equal(at(14, { weigh: true, eaten: [true, true, false, false] }) === 'weigh', false); // à jeun, ou pas du tout
+  const am = [true, false, false, false], pm = [true, true, false, false]; A.equal(at(12, { eaten: am }), 'meal1+'); A.equal(at(13.5, { eaten: am }), 'meal1'); A.equal(at(17, { eaten: pm, train: true }), 'train'); A.equal(at(17, { eaten: pm, train: true, skip: ['train'] }), 'meal2+'); A.equal(at(12, { eaten: am, train: true, start: 12.5 }), 'train');
+  A.equal(at(19, { eaten: pm }), 'meal3+'); A.equal(at(21, { eaten: pm }), 'meal3'); A.equal(at(0.5, { eaten: pm }), 'meal3'); A.equal(at(21, { eaten: [true, false, false, true] }), 'missed1'); A.equal(at(10, { live: true, weigh: true }), 'resume'); // la séance commencée passe devant tout
+  const full = [true, true, true, true]; A.equal(at(21, { eaten: full }), 'done'); A.equal(C.moment({ h: 21, eaten: full, left }).top, true); A.equal(C.moment({ h: 21, eaten: full, left: { kcal: 40, p: 60 } }).top, false); A.equal(C.moment({ h: 21, eaten: full, left, skip: ['top'] }).top, false);
+});
+test('idées : toujours trois, différentes, et le dernier repas comble les protéines', () => {
+  const t = { kcal: 2300, p: 160, c: 230, f: 70 }, zero = { kcal: 0, p: 0, c: 0, f: 0 }, most = { kcal: 1500, p: 75, c: 150, f: 45 };
+  for (const prefs of [{}, { whey: true }, { no: ['Skyr nature'] }, { no: ['Poulet cuit', 'Œufs'] }]) for (let d = 0; d < 12; d++) for (const [i, open, eaten] of [[0, [0, 1, 2, 3], zero], [1, [1, 2, 3], zero], [2, [2, 3], most], [2, [2], most], [3, [3], most]]) {
+    const l = C.options(t, prefs, 20800 + d, [0, 0, 0, 0], eaten, open, i), who = JSON.stringify([prefs, d, i]); A.equal(l.length, 3, who); A.equal(new Set(l.map(m => m.items.map(q => q.n).join())).size, 3, who);
+    for (const m of l) { A.equal(m.i, i, who); for (const q of m.items) { A.ok(!prefs.no?.includes(q.n), who); A.ok(q.g > 0); } } if (i === 3) A.ok(l[0].total.p >= 70, `${who} : ${l[0].total.p} g`);
+  }
+});
+test('repas habituels : le plus fréquent d’abord, sans ceux d’il y a longtemps', () => {
+  const q = (...n) => n.map(n => ({ n })), sets = { '2026-12-200': q('Skyr', 'Avoine'), '2026-12-210': q('Avoine', 'Skyr'), '2026-12-230': q('Pain', 'Œufs'), '2026-12-231': q('Riz'), '2026-10-010': q('Crêpe'), '2026-12-240': q('Tarte') };
+  A.deepEqual(C.usual(sets, 0, T).map(q => [q.k, q.n]), [['2026-12-210', 2], ['2026-12-230', 1]]); A.deepEqual(C.usual(sets, 1, T).map(q => q.k), ['2026-12-231']); A.deepEqual(C.usual({}, 0, T), []);
+});
+test('bilan de la semaine : une seule chose à changer, et aucune sur une semaine vide', () => {
+  const t = { kcal: 2200, p: 160, goal: 'seche' }, from = '2026-12-14', on = '2026-12-24', eat = (kcal, p, a = 0) => Object.fromEntries([0, 1, 2, 3, 4].map(i => [C.addDays(from, i), { kcal, p, n: 4, alcool: a }])), L = n => [0, 2, 4, 5].slice(0, n).map(i => session(C.addDays(from, i), 'x')).reverse(), days = { '2026-12-12': { w: 82 }, '2026-12-19': { w: 81.5 } }, f = (e, n = 4, d = days) => C.recap(d, e, L(n), t, 4, from, on);
+  const good = f(eat(2200, 160)); A.equal(good.focus, 'go'); A.deepEqual(good.ok, { lift: true, w: true, kcal: true, p: true }); A.deepEqual(good.w, { v: 81.5, by: -.5 }); A.deepEqual([good.lifts, good.goal, good.to], [4, 4, '2026-12-20']);
+  A.equal(f(eat(1500, 160)).focus, 'eat'); A.equal(f(eat(2200, 100)).focus, 'p'); A.equal(f(eat(2700, 160)).focus, 'less'); A.equal(f(eat(2700, 160, 450)).focus, 'drink'); A.equal(f(eat(2200, 160), 2).focus, 'lift'); A.equal(f({}).focus, 'note');
+  const none = f({}, 0, {}); A.equal(none.any, false); A.deepEqual([none.w, none.ok.w, none.ok.kcal, none.ok.p], [null, null, null, null]);
 });

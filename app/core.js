@@ -6,7 +6,7 @@ const Core = (() => {
   const dayOf = t => { const d = new Date(t); d.setHours(d.getHours() - 4); return iso(d); }; // la journée finit à 4 h du matin : un repas ou une séance après minuit reste avec sa soirée
   const dayNum = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
   const addDays = (s, n) => new Date((dayNum(s) + n) * 864e5).toISOString().slice(0, 10);
-  const gap = (a, b) => dayNum(b) - dayNum(a);
+  const gap = (a, b) => dayNum(b) - dayNum(a), monday = d => addDays(d, -((dayNum(d) + 3) % 7));
   const num = v => { const n = parseFloat(String(v ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const r1 = v => Math.round(v * 10) / 10;
@@ -22,7 +22,7 @@ const Core = (() => {
     const l = series(days, 'w', from, to).map(p => ({ ...p, n: dayNum(p.d) }));
     return new Set(l.filter(p => {
       const near = l.filter(q => q !== p && Math.abs(q.n - p.n) <= 10).map(q => q.v).sort((a, b) => a - b), m = near[near.length >> 1];
-      return near.length > 2 && Math.abs(p.v - m) > m * .04;
+      return near.length > 2 ? Math.abs(p.v - m) > m * .04 : near.length === 2 && near[1] - near[0] <= m * .04 && near.every(v => Math.abs(p.v - v) > v * .08); // deux voisines seulement : il faut qu'elles soient d'accord entre elles, et un écart impossible en si peu de jours
     }).map(p => p.d));
   }
   function muscle(w, bf, mm) { // en kg. Muscle = poids − gras − os : certains outils l'écrivent en % du poids, et un chiffre qui ne tombe pas juste mesure autre chose
@@ -63,6 +63,11 @@ const Core = (() => {
       rate: w28.length >= 6 && span >= 14 ? slope(w28) * 7 : null, comp, tired, kg, log,
       pulseUp: up >= 7 ? { by: Math.round(up), now: Math.round(mean(now.map(p => p.v))) } : null
     };
+  }
+
+  function balance(days, a, b, today) { // la dernière pesée d'une période, et l'écart avec celle d'avant la période (sinon, avec sa première)
+    const out = odd(days, addDays(a, -30), today), l = series(days, 'w', addDays(a, -14), b < today ? b : today).filter(q => !out.has(q.d)), i = l.findIndex(q => q.d >= a), end = l[l.length - 1], from = l[Math.max(0, i - 1)];
+    return i < 0 ? null : { v: end.v, by: from.d < end.d ? r1(end.v - from.v) : null };
   }
 
   /* ---------- Objectif : un poids à atteindre ---------- */
@@ -110,8 +115,7 @@ const Core = (() => {
   // Une période : pas de trou de plus d'une semaine, et une seule phase. Sa première semaine ne compte pas, le poids y bouge surtout avec l'eau.
   // Chacune pèse selon sa précision (0,8 kg par pesée), l'estimation aussi (12 %). Revu chaque lundi : la cible ne change pas tous les jours
   function learn(full, intake, log, burn, since, today) {
-    const monday = addDays(today, -(dayNum(today) + 3) % 7), runs = [];
-    full.filter(d => d < monday).forEach((d, i, l) => { if (!i || gap(l[i - 1], d) > 7 || l[i - 1] < since && d >= since) runs.push([]); runs[runs.length - 1].push(d); });
+    const runs = []; full.filter(d => d < monday(today)).forEach((d, i, l) => { if (!i || gap(l[i - 1], d) > 7 || l[i - 1] < since && d >= since) runs.push([]); runs[runs.length - 1].push(d); });
     let all = .12 ** -2, sum = all, seen = false;
     for (const r of runs) {
       const end = addDays(r[r.length - 1], 1), from = [addDays(r[0], 7), addDays(end, -56)].sort()[1], w = log.filter(q => q.d >= from && q.d <= end), x = w.map(q => dayNum(q.d)), mid = mean(x), long = x[x.length - 1] - x[0];
@@ -196,7 +200,7 @@ const Core = (() => {
   }
   // La prochaine séance. Une semaine finie, on repart à Push ; une semaine coupée, on reprend où elle s'est arrêtée : aucun jour n'est sauté
   function next(lifts, today) { // lifts : la plus récente d'abord
-    const base = ['Push', 'Pull', 'Legs'], turn = n => base.indexOf(n === 'Bas' ? 'Legs' : n), lead = lifts[0]?.name, monday = d => addDays(d, -((dayNum(d) + 3) % 7)); // Bas vaut Legs dans le tour : jamais deux séances de jambes de suite
+    const base = ['Push', 'Pull', 'Legs'], turn = n => base.indexOf(n === 'Bas' ? 'Legs' : n), lead = lifts[0]?.name; // Bas vaut Legs dans le tour : jamais deux séances de jambes de suite
     const one = lifts.at(-1), n = one?.name === 'Haut' ? 3 : turn(one?.name); if (n > 0 && gap(monday(one.d), one.d) >= n) lifts = lifts.concat(base.slice(0, n).reverse().map(name => ({ d: monday(one.d), name }))); // l'app commence en cours de semaine, par Legs par exemple : Push et Pull viennent d'être faits, sans elle
     const day = lifts[0]?.d === today ? addDays(today, 1) : today, mon = monday(day); // séance du jour déjà faite : la prochaine est pour demain au plus tôt
     const week = from => lifts.filter(l => l.d >= from && l.d < addDays(from, 7)).map(l => l.name), full = w => base.every((_, i) => w.some(n => turn(n) === i)), now = week(mon), last = lifts.find(l => turn(l.name) >= 0);
@@ -305,6 +309,41 @@ const Core = (() => {
     const same = body && !kg ? '' : 'Même charge, '; // sans lest, il n'y a pas de charge à garder
     return { kg, reps: fit(next), why: next > low ? (same ? same + 'au' : 'Au') + ' moins une répétition de plus' : (same || 'Mêmes répétitions, ') + `en gardant ${reps(rir)} en réserve` };
   }
+  const hist = (lifts, name) => lifts.map(l => { const e = (l.ex || []).find(e => e.n === name); return e && { d: l.d, sets: e.sets, rir: e.rir, deload: l.deload }; }).filter(x => x?.sets?.length); // un exercice, de la séance la plus récente à la plus ancienne
+  // Un record : jamais une série aussi forte sur cet exercice. Sans lest, ce sont les répétitions qui comptent. Rien la première fois : il n'y a rien à battre. Au-delà de 20 répétitions, elles ne disent plus la force
+  const power = (kind, s) => kind === 'c' && !s.kg ? s.reps / 1000 : s.kg * (1 + Math.min(s.reps, 20) / 30);
+  function record(kind, past, set) { // past : voir hist. Renvoie la meilleure série d'avant
+    const l = past.filter(h => !h.deload).flatMap(h => h.sets).filter(s => s.reps > 0 && (s.kg > 0 || kind === 'c')); if (!l.length) return null;
+    const was = l.reduce((a, b) => power(kind, b) > power(kind, a) ? b : a); return power(kind, set) > power(kind, was) * 1.0001 ? was : null;
+  }
+  const best = (kind, sets) => sets.reduce((a, b) => power(kind, b) > power(kind, a) ? b : a);
+  const pair = n => KIND[n] === 'd' && !/haltère(?!s)|Goblet|concentré/.test(n); // deux haltères de 20 kg, c'est 40 kg soulevés
+  const lifted = l => Math.round(l.ex.reduce((s, e) => s + e.sets.reduce((a, q) => a + q.kg * q.reps, 0) * (pair(e.n) ? 2 : 1), 0)); // kilos soulevés dans une séance
+  const heavy = pr => pr.sort((a, b) => (b.set.kg > b.was.kg) - (a.set.kg > a.was.kg)); // une charge jamais soulevée passe avant une répétition de plus
+  function outcome(l, lifts) { // ce qu'une séance a donné : ses records, ses kilos, et ce qu'elle a de plus que la précédente du même nom
+    const before = lifts.filter(q => q.id !== l.id && (q.d < l.d || q.d === l.d && q.at < l.at)), was = before.find(q => q.name === l.name && !q.deload), kg = lifted(l);
+    const pr = l.deload ? [] : heavy(l.ex.map(e => { const set = best(KIND[e.n], e.sets), old = record(KIND[e.n], hist(before, e.n), set); return old && { n: e.n, set, was: old }; }).filter(Boolean));
+    return { kg, sets: l.ex.reduce((s, e) => s + e.sets.length, 0), more: was && !l.deload ? kg - lifted(was) : null, pr };
+  }
+  // La régularité se compte à la semaine. Elle est tenue dès freq − 1 séances : un jour raté n'enlève rien. Une semaine manquée met en pause, deux de suite font repartir le compte
+  function streak(lifts, freq, today) {
+    const mon = monday(today), first = lifts.length ? lifts.reduce((a, l) => l.d < a ? l.d : a, today) : null, count = from => lifts.filter(l => l.d >= from && l.d < addDays(from, 7)).length, on = new Set(lifts.map(l => l.d));
+    const need = from => Math.max(1, Math.ceil((freq - 1) * (first > from ? 7 - gap(from, first) : 7) / 7)), held = from => count(from) >= need(from); // la toute première semaine commence le jour de la première séance
+    let weeks = first && held(mon) ? 1 : 0, off = 0; if (first) for (let from = addDays(mon, -7); addDays(from, 6) >= first; from = addDays(from, -7)) { if (held(from)) { weeks++; off = 0; } else if (++off > 1) break; }
+    return { week: Array.from({ length: 7 }, (_, i) => on.has(addDays(mon, i))), now: gap(mon, today), done: count(mon), goal: freq, weeks };
+  }
+  // Va-t-il s'entraîner aujourd'hui ? Ses jours habituels d'abord ; sans assez de recul, un jour sur deux ; et toujours s'il ne reste que juste assez de jours
+  function gymDay(lifts, freq, today) {
+    const s = streak(lifts, freq, today), left = freq - s.done, did = n => lifts.some(l => l.d === addDays(today, -n)); if (left <= 0 || did(0) || did(1) && did(2) && did(3)) return false;
+    const old = lifts.some(l => gap(l.d, today) >= 21), same = [7, 14, 21, 28].filter(did).length; return left >= 7 - s.now || (old ? same > 1 : !did(1) || !did(2));
+  }
+  const gymHour = lifts => { const l = lifts.slice(0, 9).filter(l => l.at && dayOf(l.at) === l.d).map(l => { const t = new Date(l.at - (l.dur || 60) * 6e4); return t.getHours() + t.getMinutes() / 60; }).sort((a, b) => a - b); return l.length > 2 ? l[l.length >> 1] : 18; }; // l'heure où il commence d'habitude
+  function recap(days, intake, lifts, t, freq, from, today) { // une semaine, du lundi au dimanche. focus : la seule chose à changer
+    const to = addDays(from, 6), r = review(intake, from, to, today, t.kcal), w = balance(days, from, to, today), l = lifts.filter(q => q.d >= from && q.d <= to), pr = heavy(l.flatMap(q => outcome(q, lifts).pr)), way = { seche: -1, masse: 1, maintien: 0 }[t.goal], enough = r.n > 2;
+    const ok = { lift: l.length >= freq - 1, w: !w || w.by == null ? null : way ? w.by * way > 0 : Math.abs(w.by) < .8, kcal: enough ? Math.abs(r.kcal / t.kcal - 1) <= .1 : null, p: enough ? r.p >= t.p * .9 : null };
+    const focus = !enough ? 'note' : r.kcal < t.kcal * .75 ? 'eat' : r.p < t.p * .85 ? 'p' : r.kcal > t.kcal * 1.1 && r.alcool / r.n > (r.kcal - t.kcal) * .6 ? 'drink' : r.kcal > t.kcal * 1.1 ? 'less' : !ok.lift ? 'lift' : 'go';
+    return { from, to, ...r, w, lifts: l.length, goal: freq, pr, ok, focus, any: !!(l.length || w || r.days.some(q => q.kcal)) };
+  }
   function warmup(ex, kg) { // séries de montée avant les exercices lourds
     if (!(kg >= ({ b: 40, m: 40, d: 14 }[ex.kind] || Infinity))) return [];
     const out = [], bar = ex.kind === 'b';
@@ -363,20 +402,22 @@ const Core = (() => {
     return o;
   }
   const most = f => /poudre/.test(f.n) ? 60 : f.role === 'P' ? (f.tag.includes('l') ? 300 : f.u ? 200 : 350) : f.role === 'C' ? (f.kcal > 200 ? 150 : 500) : f.kcal > 800 ? 25 : f.kcal > 400 ? 50 : 150;
-  const least = f => f.role === 'P' ? (/poudre/.test(f.n) ? 10 : 40) : f.role === 'C' ? 20 : 5;
+  const least = f => f.role === 'P' ? (/poudre/.test(f.n) ? 10 : 40) : f.role === 'C' ? (f.kcal > 200 ? 20 : 50) : 5; // en dessous, l'aliment ne vaut pas la peine d'être cuit
 
   // t : cible du jour. prefs : aliments retirés (no), protéine en poudre utilisée (whey). shift : décalages choisis. eaten et open : ce qui est déjà mangé et les repas qui restent
-  function menu(t, prefs = {}, day = 0, shift = [], eaten = null, open = [0, 1, 2, 3]) {
+  function menu(t, prefs = {}, day = 0, shift = [], eaten = null, open = [0, 1, 2, 3], full = false) { // full : ce repas doit combler ce qu'il manque, pas seulement prendre sa part
     const get = (role, tag, k) => { // un aliment retiré laisse sa place au suivant : le reste du menu ne bouge pas
       const l = FOODS.filter(f => f.role === role && (!tag || f.tag.includes(tag)) && (prefs.whey || !/poudre/.test(f.n)));
       for (let q = 0; q < l.length; q++) { const f = l[(k + q) % l.length]; if (!prefs.no?.includes(f.n)) return f; }
       return null;
     };
     const spare = prefs.no?.includes('Jambon de dinde') ? null : known('Jambon de dinde'); // matin et collation, quand tous les laitages sont retirés
+    const lean = (prefs.whey ? ['Whey, protéine en poudre', 'Skyr nature', 'Fromage blanc 0 %'] : ['Skyr nature', 'Fromage blanc 0 %']).filter(n => !prefs.no?.includes(n)).map(known)[0]; // ce qui complète les protéines pour peu de calories
     const used = new Set(), parts = open.reduce((s, i) => s + MEALS[i][1], 0);
     return open.map(i => {
       const [name, share, tag, k, every] = MEALS[i], turn = k + Math.floor(day / every) + (shift[i] || 0);
-      const want = {}; for (const m of ['kcal', 'p', 'c', 'f']) want[m] = eaten ? clamp((t[m] - eaten[m]) * share / parts, t[m] * share * .3, t[m] * share * 1.35) : t[m] * share;
+      const want = {}; for (const m of ['kcal', 'p', 'c', 'f']) want[m] = eaten ? clamp((t[m] - eaten[m]) * share / parts, t[m] * share * .3, t[m] * share * (full && m === 'p' ? 2.2 : 1.35)) : t[m] * share;
+      const more = full && lean && tag === 'r' && want.p > 58 && want.kcal > 350 ? [portion(lean, lean.u ? lean.u.g * (lean.u.one === 'pot' && want.p > 75 ? 2 : 1) : 200)] : [];
       const solve = (foods, base) => { // ajuste les trois quantités, puis arrondit à l'unité vendue
         const g = [0, 0, 0], fix = [], key = ['p', 'c', 'f'];
         for (let n = 0; n < 60; n++) {
@@ -392,15 +433,39 @@ const Core = (() => {
       };
       const side = tag === 'r' ? get('V', '', turn) : get('R', '', turn), carb = get('C', tag, turn), fat = get('F', tag, turn); let best = null;
       for (let o = 0; o < 9; o++) { // garde la première source de protéines qui tient dans la cible
-        const base = side ? [portion(side, side.u ? side.u.g : tag === 'r' ? 200 : 120)] : []; let prot = get('P', tag, turn + o) || (tag === 'd' ? spare : null);
+        const base = [...(side ? [portion(side, side.u ? side.u.g : tag === 'r' ? 200 : 120)] : []), ...more]; let prot = get('P', tag, turn + o) || (tag === 'd' ? spare : null);
         if (prot && tag === 'd' && prot.u?.strict) { base.unshift(portion(prot, prot.u.g * (want.kcal > 450 ? 3 : 2))); for (let q = 1; q < 6; q++) { const y = get('P', tag, turn + o + q); if (y && !y.u?.strict) { prot = y; break; } } if (prot.u?.strict) prot = spare; }
         const items = solve([prot, carb, fat], base), x = total(items), err = Math.abs(x.kcal / want.kcal - 1) + Math.max(0, 1 - x.p / want.p) + (prot && used.has(prot.n) ? .15 : 0);
         if (!best || err < best.err) best = { err, items };
         if (err < .06) break;
       }
-      best.items.forEach(x => known(x.n).role === 'P' && used.add(x.n));
+      best.items.forEach(x => known(x.n).role === 'P' && x.n !== more[0]?.n && used.add(x.n));
       return { i, name, items: best.items, total: total(best.items) };
     });
+  }
+  // Trois idées pour un seul repas, avec ce qu'il reste à manger aujourd'hui. Chacune a sa propre source de protéines ; au petit-déjeuner, où il y en a peu, la même revient avec autre chose autour. S'il manque beaucoup de protéines et que c'est le dernier repas, un laitage maigre les complète
+  function options(t, prefs, day, shift, eaten, open, i, n = 3) {
+    const at = open.indexOf(i), out = [[], [], []], seen = new Set(), of = (m, r) => m.items.filter(q => r.includes(known(q.n).role)).map(q => q.n).join();
+    for (let s = 0; s < 14 && out[0].length < n + 3; s++) { const a = [...shift]; a[i] = (a[i] || 0) + s; const m = menu(t, prefs, day, a, eaten, open, true)[at], k = m && ['P', 'PC', 'PCVRF'].map(r => r + of(m, r)), fresh = k?.findIndex(q => !seen.has(q)); if (!m || !of(m, 'P') || fresh < 0) continue; out[fresh].push({ ...m, s }); k.forEach(q => seen.add(q)); } // une autre viande d'abord, sinon un autre féculent, sinon un autre fruit
+    const goal = (t.p - eaten.p) * (open.length === 1 ? 1 : .6), miss = m => Math.max(0, 1 - m.total.p / Math.max(20, goal)); // les plus justes d'abord, puis dans l'ordre de la rotation
+    const best = l => l.sort((a, b) => Math.round(miss(a) * 5) - Math.round(miss(b) * 5) || a.s - b.s); return out.flatMap(best).slice(0, n);
+  }
+  // Ses repas habituels à ce moment de la journée, le plus fréquent d'abord. sets : { jour + repas : aliments }
+  function usual(sets, m, today) {
+    const seen = {}; for (const k of Object.keys(sets).sort()) { const d = k.slice(0, 10); if (+k.slice(10) !== m || d >= today || gap(d, today) > 45) continue; const q = (seen[sets[k].map(q => q.n).sort().join('|')] ??= { n: 0 }); q.n++; q.k = k; }
+    return Object.values(seen).sort((a, b) => b.n - a.n || (b.k > a.k ? 1 : -1));
+  }
+  // La seule chose à faire maintenant. h : l'heure. eaten : les quatre repas, notés ou non. live : séance commencée. weigh : pesée à refaire. train : jour de séance, vers start. left : ce qu'il reste à manger. skip : ce qu'il a repoussé aujourd'hui
+  function moment({ h, eaten, live = false, weigh = false, train = false, start = 18, left = { kcal: 0, p: 0 }, skip = [] }) {
+    const t = h < 4 ? h + 24 : h, slot = mealAt(h), todo = m => !eaten[m] && !skip.includes('m' + m);
+    if (live) return { k: 'resume' };
+    if (weigh && t < 11.5 && !eaten[0] && !skip.includes('weigh')) return { k: 'weigh' }; // à jeun
+    if (train && !skip.includes('train') && t >= start - 1.5 && t < start + 2) return { k: 'train' };
+    if (slot !== 2 && todo(slot)) return { k: 'meal', m: slot, early: slot === 1 ? t < 12.75 : slot === 3 && t < 20 };
+    const missed = [1, 0].find(m => m < slot && todo(m)); if (missed != null) return { k: 'missed', m: missed };
+    if (slot === 2 && todo(2) && left.kcal > 250) return { k: 'meal', m: 2, early: true };
+    if (train && !skip.includes('train') && t < 21) return { k: 'train' };
+    return { k: 'done', top: t >= 18 && left.p >= 15 && left.kcal >= 90 && !skip.includes('top') };
   }
   // Liste de courses : poids cuits ramenés au poids cru à acheter
   const DRY = { 'Riz cuit': .36, 'Pâtes cuites': .42, 'Semoule de couscous cuite': .42, 'Boulgour cuit': .36, 'Quinoa cuit': .36 };
@@ -550,6 +615,6 @@ const Core = (() => {
     const m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):\d\d/.exec(head), t = m && new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
     return t && t > now - days * 864e5 && t < now ? t : now;
   }
-  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, review, targets, cycle, next, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, daysIn, menu, shopping, plateAsk, sayAsk, CUP, plateRead, salvage, spoke, weighAsk, weighRead, takenAt };
+  return { iso, dayOf, dayNum, addDays, gap, num, clamp, r1, round, mean, norm, series, odd, muscle, stats, lowest, firstAim, phase, road, months, review, balance, targets, cycle, next, monday, hist, record, best, lifted, outcome, streak, gymDay, gymHour, recap, options, usual, moment, program, nextLoad, step, warmup, RUN, e1rm, plates, SPLIT, SLOT, KIND, PIC, HOW, PHASE, FOODS, portion, total, known, booze, units, search, MEALS, mealAt, whenIn, daysIn, menu, shopping, plateAsk, sayAsk, CUP, plateRead, salvage, spoke, weighAsk, weighRead, takenAt };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
