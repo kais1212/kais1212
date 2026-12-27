@@ -10,7 +10,7 @@ Une seule chose par écran, le détail à un toucher de là. Quatre onglets, et 
 | --- | --- | --- |
 | Jour | le poids et le chemin jusqu'au poids visé, ce qu'il reste à manger, la photo du repas, la séance à faire | pesée, objectifs du mois, conseils et bilan, réglages (en haut à droite) |
 | Séance | la liste des exercices, puis un exercice et une série à la fois | programme, séances passées |
-| Repas | calories et macros du jour, ce qui a été mangé repas par repas et rien d'autre, les autres jours avec les flèches ou en touchant la date | dire ce qu'on a mangé avec une image, idées de repas et courses, cible |
+| Repas | calories et macros du jour, ce qui a été mangé repas par repas et rien d'autre, les autres jours en glissant le doigt (à gauche la veille, à droite le jour d'après), avec les flèches ou en touchant la date | dire ce qu'on a mangé avec une image, idées de repas et courses, cible |
 | Corps | un chiffre et sa courbe : poids, gras, muscle, ou une autre mesure | ajouter une pesée, objectifs du mois et poids visé, force |
 
 Chaque page a son adresse (`#repas/menu`) : le retour du téléphone marche, et ramène au même endroit.
