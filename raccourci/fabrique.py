@@ -66,8 +66,10 @@ def build():
     now = {'Type': 'CurrentDate', 'Aggrandizements': [FMT]}
     actions = [action('gettext', UUID=uid('adresse'), WFTextActionText='')]
     actions += [find(n, k, d, **more) for n, k, d, more, _ in KINDS]
+    # un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
+    actions.append(action('gettext', UUID=uid('message'), WFTextActionText=text(*body)))
     actions.append(action('sendemail', UUID=uid('envoi'), WFSendEmailActionToRecipients={'WFSerializationType': 'WFTextTokenAttachment', 'Value': out('adresse', 'Text')},
-                          WFSendEmailActionSubject=text('Coach muscu sante ', now), WFSendEmailActionInputAttachments=text(*body), WFSendEmailActionShowComposeSheet=False))
+                          WFSendEmailActionSubject=text('Coach muscu sante ', now), WFSendEmailActionInputAttachments=text(out('message', 'Text')), WFSendEmailActionShowComposeSheet=False))
     return {
         'WFWorkflowClientVersion': '4018.0.4', 'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900',
         'WFWorkflowIcon': {'WFWorkflowIconStartColor': 4282601983, 'WFWorkflowIconGlyphNumber': 59740},
