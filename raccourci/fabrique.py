@@ -70,6 +70,10 @@ KINDS = [
 PART = {'v': ('valeur', 'Value', False), 'd': ('debut', 'Start Date', True), 'f': ('fin', 'End Date', True), 's': ('source', 'Source', False)}
 
 
+# Google montre deux boutons « Copier », le code seul et l'adresse entière : on ne garde que le code, quoi qu'on ait collé autour
+CODE = '[\\s\\S]*(AKfy[A-Za-z0-9_-]+)[\\s\\S]*'
+
+
 def build(mode='mail'):
     body = []
     for name, _, days, _, parts in KINDS:
@@ -83,7 +87,7 @@ def build(mode='mail'):
     actions += [find(n, k, d, **more) for n, k, d, more, _ in KINDS]
     # Les retours à la ligne peuvent se perdre en route : un « ; » les remplace. L'adresse perd les siens et ses espaces, sinon « Destinataires non valides ».
     # Un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
-    actions += [action('gettext', UUID=uid('message'), WFTextActionText=text(*body)), swap('ligne', 'message', '\\n', ' ; '), swap('destinataire', 'adresse', '\\s', '')]
+    actions += [action('gettext', UUID=uid('message'), WFTextActionText=text(*body)), swap('ligne', 'message', '\\n', ' ; '), swap('destinataire', 'adresse', *((CODE, '$1') if mode == 'google' else ('\\s', '')))]
     if mode == 'gmail':
         actions += [
             action('gettext', UUID=uid('objet'), WFTextActionText=text('Coach muscu sante ', now)), encode('objet-lien', out('objet', 'Text')), encode('message-lien', out('ligne', 'Updated Text')),
@@ -92,7 +96,7 @@ def build(mode='mail'):
     elif mode == 'google':
         # le programme google.gs, dans son propre compte Google, reçoit le texte et le met dans son Gmail : aucune app de mail
         actions += [
-            action('downloadurl', UUID=uid('envoi'), WFURL=text(out('destinataire', 'Updated Text')), WFHTTPMethod='POST', WFHTTPBodyType='JSON',
+            action('downloadurl', UUID=uid('envoi'), WFURL=text('https://script.google.com/macros/s/', out('destinataire', 'Updated Text'), '/exec'), WFHTTPMethod='POST', WFHTTPBodyType='JSON',
                    WFJSONValues=fields(date=text(now), texte=text(out('ligne', 'Updated Text')))),
             action('notification', UUID=uid('avis'), WFNotificationActionTitle='Coach muscu', WFNotificationActionBody=text(out('envoi', 'Contents of URL')), WFNotificationActionSound=False),
         ]
@@ -104,7 +108,7 @@ def build(mode='mail'):
         'WFWorkflowIcon': {'WFWorkflowIconStartColor': 4282601983, 'WFWorkflowIconGlyphNumber': 59740},
         'WFWorkflowTypes': [], 'WFQuickActionSurfaces': [], 'WFWorkflowInputContentItemClasses': [], 'WFWorkflowOutputContentItemClasses': [],
         'WFWorkflowHasShortcutInputVariables': False, 'WFWorkflowHasOutputFallback': False,
-        'WFWorkflowImportQuestions': [{'ActionIndex': 0, 'Category': 'Parameter', 'ParameterKey': 'WFTextActionText', 'DefaultValue': '', 'Text': 'Colle ton lien Google (il finit par /exec)' if mode == 'google' else 'Ton adresse Gmail, celle reliée à Claude'}],
+        'WFWorkflowImportQuestions': [{'ActionIndex': 0, 'Category': 'Parameter', 'ParameterKey': 'WFTextActionText', 'DefaultValue': '', 'Text': 'Colle ton lien Google' if mode == 'google' else 'Ton adresse Gmail, celle reliée à Claude'}],
         'WFWorkflowActions': actions,
     }
 
