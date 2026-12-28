@@ -258,6 +258,17 @@ ui('séance : − et + partent de la valeur proposée, taper remplace', async ()
   await go(p, 'seance'); await p.click('[data-at=epv]'); await p.waitForSelector('#ex-epv'); await by('kg', 1); A.equal(await kg(), '1'); await p.fill('.act [id^=kg-]', '20'); await by('kg', 1); A.equal(await kg(), '22'); // haltères : de 2 en 2
   await go(p, 'seance'); await p.selectOption('#pick', 'Pull'); await p.click('[data-at=tra]'); await p.waitForSelector('#ex-tra'); A.match(await txt(p, '.act'), /kg de lest/); await p.click('[data-done]'); A.match(await txt(p, '[data-fix=tra-0]'), /6 rép\./); await by('kg', 1); A.equal(await kg(), '2,5'); A.deepEqual(p.errors, []); await c.close();
 });
+ui('semaine : Haut attend un jour quand Push ou Pull date d’hier', async () => {
+  const at = async (day, days, names, fn) => { // DAY est un jeudi
+    const items = Object.fromEntries(days.map((n, i) => { const d = '2026-12-' + n; return ['l' + d, { t: 5, d, at: Date.parse(d + 'T18:00:00Z'), name: names.split(' ')[i], ex: [{ n: 'Développé couché barre', rir: 2, sets: [{ kg: 80, reps: 8 }] }] }]; }));
+    const c = await device(), p = await open(c, { srv: server({ ...account(), 'lift-2026-12': { items } }), time: `2026-12-${day}T09:00:00` }); await hub(p, false); await go(p, 'seance'); const due = await txt(p, 'h1'); if (fn) await fn(p); await go(p, 'jour/conseils'); const t = await txt(p, 'main'); A.deepEqual(p.errors, []); await c.close(); return due + ' ' + t;
+  };
+  A.match(await at(25, [21, 22, 24], 'Legs Push Pull'), /^Haut [^]*Fais Haut demain\s+Ton dos et tes biceps ont travaillé hier : un jour de repos, et Haut sera meilleur\./);
+  A.match(await at(25, [21, 22, 24], 'Pull Legs Push'), /^Haut [^]*Fais Haut demain\s+Tes pectoraux et tes triceps ont travaillé hier/);
+  for (const [day, days, names, due] of [[26, [21, 22, 24], 'Legs Push Pull', 'Haut'], [25, [21, 22, 24], 'Push Pull Legs', 'Haut'], [25, [22, 24], 'Push Pull', 'Legs']]) { const t = await at(day, days, names); A.ok(t.startsWith(due + ' ') && !/Fais Haut demain/.test(t), t); } // un jour de repos déjà passé ; l'ordre habituel, Legs juste avant ; Haut n'est pas la prochaine
+  A.match(await at(24, [21, 22, 23], 'Legs Push Pull'), /^Haut (?![^]*Fais Haut demain)[^]*Prends un jour de repos/); // un seul conseil de repos à la fois
+  A.ok(!/Fais Haut demain/.test(await at(25, [21, 22, 24], 'Legs Push Pull', async p => { await p.selectOption('#pick', 'Push'); await p.selectOption('#pick', 'Haut'); }))); // choisie par lui
+});
 ui('semaine : Haut le quatrième jour, une séance en plus si tu veux, et Push le lundi', async () => {
   const past = (days, names) => ({ items: Object.fromEntries(days.map((d, i) => ['l' + d, { t: 5, d, at: Date.parse(d + 'T18:00:00Z'), name: names[i % names.length], ex: [{ n: 'Développé couché barre', rir: 2, sets: [{ kg: 80, reps: 8 }] }] }])) }), hero = async (docs, day) => { const c = await device(), p = await open(c, { time: day + 'T09:00:00', srv: server(structuredClone(docs)) }); await go(p, 'seance'); return [c, p, await txt(p, '.bench h1') + ' ' + await txt(p, '.bench > p')]; };
   const docs = { ...account(), 'lift-2026-12': past(['2026-12-21', '2026-12-22', '2026-12-23'], ['Push', 'Pull', 'Legs']) }; let [c, p, t] = await hero(docs, DAY); A.match(t, /^Haut Environ 70 min$/); // jeudi
