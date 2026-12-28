@@ -2,6 +2,7 @@
 
 python3 fabrique.py sortie.plist         -> envoi par l'app Mail, sans rien toucher ;
 python3 fabrique.py sortie.plist gmail   -> l'app Gmail s'ouvre avec l'e-mail prêt, il reste à toucher la flèche d'envoi.
+python3 fabrique.py sortie.plist google  -> envoi au programme google.gs, dans son compte Google, sans rien toucher ni app de mail.
 Le fichier sort en clair : il faut le faire signer avant de l'ouvrir sur un iPhone.
 L'adresse n'est pas dans le fichier : l'iPhone la demande au moment de l'ajout.
 """
@@ -41,6 +42,10 @@ def swap(name, source, old, new):
     return action('text.replace', UUID=uid(name), WFInput=text(out(source, 'Text')), WFReplaceTextFind=old, WFReplaceTextReplace=new, WFReplaceTextRegularExpression=True)
 
 
+def fields(**items):
+    return {'WFSerializationType': 'WFDictionaryFieldValue', 'Value': {'WFDictionaryFieldValueItems': [{'WFItemType': 0, 'WFKey': text(k), 'WFValue': v} for k, v in items.items()]}}
+
+
 def encode(name, source):
     return action('urlencode', UUID=uid(name), WFEncodeMode='Encode', WFInput=text(source))
 
@@ -65,7 +70,7 @@ KINDS = [
 PART = {'v': ('valeur', 'Value', False), 'd': ('debut', 'Start Date', True), 'f': ('fin', 'End Date', True), 's': ('source', 'Source', False)}
 
 
-def build(gmail=False):
+def build(mode='mail'):
     body = []
     for name, _, days, _, parts in KINDS:
         body.append('#%s %d\n' % (name, days))
@@ -79,10 +84,17 @@ def build(gmail=False):
     # Les retours à la ligne peuvent se perdre en route : un « ; » les remplace. L'adresse perd les siens et ses espaces, sinon « Destinataires non valides ».
     # Un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
     actions += [action('gettext', UUID=uid('message'), WFTextActionText=text(*body)), swap('ligne', 'message', '\\n', ' ; '), swap('destinataire', 'adresse', '\\s', '')]
-    if gmail:
+    if mode == 'gmail':
         actions += [
             action('gettext', UUID=uid('objet'), WFTextActionText=text('Coach muscu sante ', now)), encode('objet-lien', out('objet', 'Text')), encode('message-lien', out('ligne', 'Updated Text')),
             action('openurl', UUID=uid('envoi'), WFInput=text('googlegmail:///co?to=', out('destinataire', 'Updated Text'), '&subject=', out('objet-lien', 'URL Encoded Text'), '&body=', out('message-lien', 'URL Encoded Text'))),
+        ]
+    elif mode == 'google':
+        # le programme google.gs, dans son propre compte Google, reçoit le texte et le met dans son Gmail : aucune app de mail
+        actions += [
+            action('downloadurl', UUID=uid('envoi'), WFURL=text(out('destinataire', 'Updated Text')), WFHTTPMethod='POST', WFHTTPBodyType='JSON',
+                   WFJSONValues=fields(date=text(now), texte=text(out('ligne', 'Updated Text')))),
+            action('notification', UUID=uid('avis'), WFNotificationActionTitle='Coach muscu', WFNotificationActionBody=text(out('envoi', 'Contents of URL')), WFNotificationActionSound=False),
         ]
     else:
         actions.append(action('sendemail', UUID=uid('envoi'), WFSendEmailActionToRecipients={'WFSerializationType': 'WFTextTokenAttachment', 'Value': out('destinataire', 'Updated Text')},
@@ -92,11 +104,11 @@ def build(gmail=False):
         'WFWorkflowIcon': {'WFWorkflowIconStartColor': 4282601983, 'WFWorkflowIconGlyphNumber': 59740},
         'WFWorkflowTypes': [], 'WFQuickActionSurfaces': [], 'WFWorkflowInputContentItemClasses': [], 'WFWorkflowOutputContentItemClasses': [],
         'WFWorkflowHasShortcutInputVariables': False, 'WFWorkflowHasOutputFallback': False,
-        'WFWorkflowImportQuestions': [{'ActionIndex': 0, 'Category': 'Parameter', 'ParameterKey': 'WFTextActionText', 'DefaultValue': '', 'Text': 'Ton adresse Gmail, celle reliée à Claude'}],
+        'WFWorkflowImportQuestions': [{'ActionIndex': 0, 'Category': 'Parameter', 'ParameterKey': 'WFTextActionText', 'DefaultValue': '', 'Text': 'Colle ton lien Google (il finit par /exec)' if mode == 'google' else 'Ton adresse Gmail, celle reliée à Claude'}],
         'WFWorkflowActions': actions,
     }
 
 
 if __name__ == '__main__':
     with open(sys.argv[1], 'wb') as f:
-        plistlib.dump(build(sys.argv[2:] == ['gmail']), f)
+        plistlib.dump(build(*sys.argv[2:]), f)

@@ -98,6 +98,15 @@ test('e-mail complet du raccourci : mêmes règles que l’export Santé, jamais
   for (const x of ['', 'ok', null, undefined, '#poids 4', '#poids 4\n@valeur\n81\n@debut\n', '#poids 4\n@valeur\n81\n82\n@debut\n2026-12-24 08:00', '#pas 4\n@valeur\n9000\n@debut\n2026-13-45 00:00', '#sommeil 3\n@valeur\nCore\n@debut\n2026-12-23 23:00\n@fin\n']) A.deepEqual(I.parseHealth(x, sent), {}, String(x));
   const found = subject => I.parseMails({ threads: [{ messages: [{ id: 'k', subject, snippet: '#poids 4' }] }] }, T); A.deepEqual(found('Coach muscu sante 2026-12-24 08:15'), { n: 1, bare: 0, days: {}, health: [{ id: 'k', d: T, m: 495 }] }); A.equal(found('Coach muscu Santé 24 déc. 2026 à 08:15').health[0].m, 495); for (const s of ['Coach muscu sante', 'Coach muscu sante 2026-12-25 08:15', 'Coach muscu sante 2026-02-31 08:15']) A.deepEqual(found(s).health, [], s);
 });
+test('programme Google : ce que le raccourci envoie arrive dans Gmail, et l’app le lit', () => {
+  const sent = [], ctx = { MailApp: { sendEmail: (...a) => sent.push(a) }, Session: { getEffectiveUser: () => ({ getEmail: () => 'moi@example.com' }) }, ContentService: { createTextOutput: t => t } };
+  require('vm').runInNewContext(require('fs').readFileSync(__dirname + '/../raccourci/google.gs', 'utf8'), ctx);
+  const T = O.today, post = o => ctx.doPost({ postData: { contents: JSON.stringify(o) } }), texte = mail({ poids: [[81.4, T + ' 08:10']], pas: [[8240, C.addDays(T, -1) + ' 00:04']] }).replace(/\n/g, ' ; ');
+  A.equal(post({ date: T + ' 08:15', texte }), 'Mesures envoyées'); A.equal(sent.length, 1); A.equal(sent[0][0], 'moi@example.com');
+  const h = I.parseMails({ threads: [{ messages: [{ id: 'g', subject: sent[0][1], snippet: '' }] }] }, T).health; A.deepEqual(h, [{ id: 'g', d: T, m: 495 }]);
+  A.deepEqual(I.parseHealth(sent[0][2], h[0]), { [T]: { w: 81.4 }, [C.addDays(T, -1)]: { steps: 8240 } });
+  for (const o of [{ date: 'x', texte }, { date: T + ' 08:15', texte: 'bonjour' }, { date: T + ' 08:15' }]) A.equal(post(o), 'Mesures illisibles'); A.equal(sent.length, 1); A.match(ctx.doGet(), /prêt/);
+});
 test('texte collé depuis un Raccourci', () => {
   const T = O.today, q = s => I.parseQuick(s, T);
   A.deepEqual(q('Poids: 81,2 kg\ngraisse 0,184\npas 9\u202f120\nsommeil 7.2'), { [T]: { w: 81.2, bf: 18.4, steps: 9120, sleep: 7.2 } });
