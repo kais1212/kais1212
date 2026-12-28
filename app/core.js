@@ -367,7 +367,7 @@ const Core = (() => {
   const portion = (food, g) => ({ n: food.n, g: Math.round(g), kcal: Math.round(food.kcal * g / 100), p: r1(food.p * g / 100), c: r1(food.c * g / 100), f: r1(food.f * g / 100) });
   const total = l => l.reduce((t, x) => ({ kcal: t.kcal + x.kcal, p: t.p + x.p, c: t.c + x.c, f: t.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 });
   const BY = new Map(FOODS.map(f => [norm(f.n), f])), known = n => BY.get(norm(n));
-  const booze = n => /^(bi[eè]re|vin|champagne|cidre|pastis|ricard|whisky|rhum|vodka|gin|porto|martini|mojito|punch|sangria|spritz|kir|liqueur|alcool)s?(?![a-zà-ÿ])/i.test(n); // compté en calories, mais ne remplace pas un repas
+  const booze = n => /^(bi[eè]re|vin|champagne|cidre|pastis|ricard|whisky|rhum|vodka|gin(?:[ -]?toni[ck])?|porto|martini|mojito|punch|sangria|spritz|kir|liqueur|alcool)s?(?![a-zà-ÿ])/i.test(n); // compté en calories, mais ne remplace pas un repas
   function units(n, g) { // « 100 g d'œufs » devient « 2 œufs »
     const u = known(n)?.u; if (!u) return '';
     const k = g / u.g, near = k < 1 ? round(k, .5) : round(k, k < 4 ? .5 : 1);

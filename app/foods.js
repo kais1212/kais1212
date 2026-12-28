@@ -156,6 +156,7 @@ Bière 24 cl|42|0.4|3|0|X||240:bière:bières|24cl 25cl demi canette bouteille b
 Bière 33 cl|42|0.4|3|0|X||330:bière:bières|33cl canette bouteille blonde brune pression alcool
 Vin|84|0.1|2.5|0|X||125:verre:verres|verre rouge blanc rosé champagne alcool
 Pastis|270|0|2|0|X||20:dose de 2 cl:doses de 2 cl|verre ricard anisette alcool
+Gin tonic|74|0|6.8|0|X||190:verre:verres|verre gintonic tonique schweppes cocktail alcool
 Whisky, rhum, vodka ou gin|222|0|0|0|X||40:verre:verres|alcool fort
 `.trim().split('\n').map(l => {
   const [n, kcal, p, c, f, role, tag, unit, alt] = l.split('|'), [g, one, many, strict] = (unit || '').split(':');
