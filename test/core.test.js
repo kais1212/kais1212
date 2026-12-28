@@ -155,7 +155,14 @@ test('prochaine séance : l’app commencée en cours de semaine compte les séa
   const from = (name, day, ...days) => { const L = [{ d: C.addDays('2026-12-06', day), name }]; return days.map(n => { const d = C.addDays('2026-12-06', n), x = C.next(L, d); L.unshift({ d, name: x }); return x; }).join(' '); }; // 5 : vendredi
   A.equal(from('Legs', 5, 6, 8, 9, 11, 13, 15), 'Haut Push Pull Legs Haut Push'); A.equal(from('Legs', 5, 8, 10, 12, 13), 'Push Pull Legs Haut'); A.equal(from('Legs', 5, 6, 7, 8), 'Haut Bas Push'); A.equal(from('Bas', 5, 6, 8), 'Haut Push');
   A.equal(from('Pull', 2, 4, 6, 8), 'Legs Haut Push'); A.equal(from('Haut', 6, 8), 'Push'); A.equal(from('Push', 5, 6, 8), 'Pull Legs'); A.equal(from('Legs', 5, 26), 'Push');
-  A.equal(from('Legs', 1, 2), 'Push'); A.equal(from('Legs', 2, 3), 'Push'); A.equal(from('Haut', 3, 4), 'Push'); // trop tôt dans la semaine pour que les autres soient faites
+  A.equal(from('Legs', 1, 2), 'Push'); A.equal(from('Legs', 2, 3), 'Push'); A.equal(from('Haut', 3, 5), 'Push'); // trop tôt dans la semaine pour que les autres soient faites
+});
+test('prochaine séance : le lendemain de Haut, les jambes passent devant Push et Pull', () => {
+  const D = n => C.addDays('2026-12-06', n), L = (...l) => l.map(([n, name]) => ({ d: D(n), name })).reverse(); // 8 : lundi
+  const week = L([5, 'Legs'], [7, 'Haut']); A.equal(C.next(week, D(7)), 'Legs'); A.equal(C.next(week, D(8)), 'Legs'); A.equal(C.next(week, D(9)), 'Push'); // un jour de repos, et Push revient
+  const run = (l, ...days) => days.map(n => { const name = C.next(l, D(n)); l = [{ d: D(n), name }, ...l]; return name; }).join(' ');
+  A.equal(run(week, 8, 9, 11, 13, 15, 16), 'Legs Push Pull Haut Push Pull'); A.equal(run(week, 9, 11, 12, 14, 15), 'Push Pull Legs Haut Legs'); // la semaine reste complète, et la suivante repart à Push
+  A.equal(C.next(L([1, 'Push'], [2, 'Pull'], [3, 'Legs'], [4, 'Haut']), D(5)), 'Bas'); A.equal(C.next(L([7, 'Bas']), D(8)), 'Push');
 });
 test('programme : adapté à l’ancienneté et au choix d’exercice', () => {
   const sets = years => C.program({ ...P, years }, 'maintien', '2026-12-08', [1, 2, 3, 4].map(i => ({ d: '2026-12-0' + i }))).weeks[1].sets;

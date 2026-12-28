@@ -286,20 +286,49 @@ const Imports = (() => {
   /* ---------- E-mails du raccourci « Santé vers Gmail » ---------- */
   // Objet attendu : « Coach muscu poids 81,4 kg 27 déc. 2026 à 08:15 ». La date est celle de la pesée, pas celle de l'e-mail : un vieux poids renvoyé ne passe jamais pour celui du jour
   const MONTHS = ['janv', 'fevr', 'mars', 'avr', 'mai', 'juin', 'juil', 'aout', 'sept', 'oct', 'nov', 'dec'];
-  function parseMails(found, max) { // found : la réponse de Gmail. bare : poids reçus sans date
-    const o = { n: 0, bare: 0, days: {} }, first = {}, mails = [], two = s => s.padStart(2, '0');
+  const two = s => s.padStart(2, '0'), real = (d, max = '9') => { try { return C.addDays(d, 0) === d && d <= max; } catch { return false; } };
+  const STAMP = /(20\d\d)-(\d\d)-(\d\d)(?:[t ]+(\d\d):(\d\d))?|(\d{1,2})(?:er)? (janv|fevr|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)[a-z]*\.? (20\d\d)(?:,? (?:a )?(\d{1,2})[:h](\d\d))?/g;
+  const stamps = s => [...s.matchAll(STAMP)].map(q => ({ d: q[1] ? `${q[1]}-${q[2]}-${q[3]}` : `${q[8]}-${two(String(MONTHS.indexOf(q[7]) + 1))}-${two(q[6])}`, m: +(q[4] ?? q[9] ?? 0) * 60 + +(q[5] ?? q[10] ?? 0) })); // dates et minutes, dans un texte déjà passé par C.norm
+  function parseMails(found, max) { // found : la réponse de Gmail. bare : poids reçus sans date. health : les e-mails complets, à ouvrir
+    const o = { n: 0, bare: 0, days: {}, health: [] }, first = {}, mails = [];
     (function walk(q) { if (!q || typeof q !== 'object') return; if (typeof q.subject === 'string') mails.push(q); Object.values(q).forEach(walk); })(found);
     for (const m of mails) {
       if (!/coach\s+muscu/.test(C.norm(m.subject))) continue; o.n++;
+      if (/coach\s+muscu\s+sante/.test(C.norm(m.subject))) { const at = stamps(C.norm(m.subject))[0]; if (at && typeof m.id === 'string' && real(at.d, max)) o.health.push({ id: m.id, ...at }); continue; }
       const s = C.norm(`${m.subject} ${typeof m.snippet === 'string' ? m.snippet : ''}`), k = /\bpoids\D{0,12}(\d{2,3}(?:[.,]\d+)?)(?!\d)/.exec(s), w = k && C.r1(C.num(k[1])); if (!k || w < 30 || w > 300) continue;
       const t = s.slice(k.index + k[0].length), a = /\b(\d{1,2})(?:er)?\s+(janv|fevr|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)[a-z]*\.?\s+(20\d\d)/.exec(t), b = /\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/.exec(t), c = /\b(20\d\d)-(\d\d)-(\d\d)/.exec(t);
       const d = a ? `${a[3]}-${two(String(MONTHS.indexOf(a[2]) + 1))}-${two(a[1])}` : b ? `${b[3]}-${two(b[2])}-${two(b[1])}` : c ? c[0] : null; if (!d) { o.bare++; continue; }
-      let real = false; try { real = C.addDays(d, 0) === d && d <= max; } catch {} if (!real) continue;
+      if (!real(d, max)) continue;
       const h = /\b(\d{1,2})[:h](\d\d)\b/.exec(t), at = h ? h[1] * 60 + +h[2] : 1440; if (first[d] <= at) continue; first[d] = at; o.days[d] = { w }; // première pesée du jour, comme pour Zepp Life
     }
     return o;
   }
 
-  return { read, healthParser, parseZepp, parseQuick, parseMails };
+  // Le corps de l'e-mail complet : pour chaque mesure, « #nom jours », puis des listes de même longueur (@valeur, @debut, @fin, @source), une ligne par échantillon.
+  // Mêmes règles que l'export Santé : première mesure du jour, source la plus complète. Le premier jour de la période et les pas du jour de l'envoi sont incomplets : jamais notés
+  const KEY = { poids: 'w', gras: 'bf', pas: 'steps', pouls: 'rhr', sommeil: 'sleep' };
+  function parseHealth(text, sent) { // sent : { d, m }, la date et l'heure de l'envoi
+    const days = {}, put = (d, k, v) => { if (v >= LIMIT[k][0] && v <= LIMIT[k][1]) (days[d] ??= {})[k] = v; };
+    for (const [, name, span, body] of C.norm(text).replace(/[\\\r]/g, '').replace(/[\u00a0\u202f]/g, ' ').matchAll(/#(poids|gras|pas|pouls|sommeil) (\d+)([^#]*)/g)) {
+      const k = KEY[name], part = n => new RegExp(`@${n}([^@]*)`).exec(body)?.[1].trim() ?? '', lines = s => s.split('\n').map(q => q.trim()).filter(Boolean), from = stamps(part('debut')), n = from.length;
+      let v = lines(part('valeur')), src = lines(part('source')); if (v.length !== n && k !== 'sleep') v = part('valeur').match(/\d+(?:[.,]\d+)?/g) || []; // retours à la ligne perdus en route
+      if (!n || v.length !== n || from.some(q => !real(q.d))) continue; if (src.length !== n) src = null; // des listes qui ne se correspondent pas : on ne devine pas
+      const age = d => C.gap(d, sent.d), seen = (d, less = 0) => age(d) >= 0 && age(d) < span - less, by = {};
+      if (k === 'sleep') {
+        const to = stamps(part('fin')), ms = q => C.dayNum(q.d) * 864e5 + q.m * 6e4; if (to.length !== n || to.some(q => !real(q.d))) continue;
+        from.forEach((a, i) => { const b = to[i], long = ms(b) - ms(a), d = b.m >= 1080 ? C.addDays(b.d, 1) : b.d; if (/\blit\b|bed|eveil|awake|^[02]$/.test(v[i]) || long <= 0 || long >= 16 * 36e5 || !seen(d, 1) || d === sent.d && sent.m < 300) return; ((by[d] ??= {})[src?.[i] ?? ''] ??= []).push([ms(a), ms(b)]); });
+        for (const d in by) { const h = Math.max(...Object.values(by[d]).map(hours)); if (h >= 1) put(d, k, C.r1(h)); }
+      } else if (k === 'steps') {
+        from.forEach((a, i) => { if (seen(a.d) && a.d < sent.d) (by[a.d] ??= []).push([src?.[i], C.num(v[i]) || 0]); });
+        for (const d in by) { const l = by[d], sum = {}; if (l.length > 1 && !src) continue; l.forEach(([s, q]) => sum[s] = (sum[s] || 0) + q); const top = Math.round(Math.max(...Object.values(sum))); if (top) put(d, k, top); }
+      } else {
+        from.forEach((a, i) => { let q = C.num(v[i]); if (k === 'bf' && q <= 1) q *= 100; if (seen(a.d) && !(by[a.d]?.m <= a.m)) by[a.d] = { m: a.m, v: q }; });
+        for (const d in by) put(d, k, k === 'rhr' ? Math.round(by[d].v) : C.r1(by[d].v));
+      }
+    }
+    return days;
+  }
+
+  return { read, healthParser, parseZepp, parseQuick, parseMails, parseHealth };
 })();
 if (typeof module !== 'undefined') module.exports = Imports;

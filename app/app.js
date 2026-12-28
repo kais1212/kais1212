@@ -105,7 +105,7 @@ function addDays(o, manual) { // ajoute des mesures sans effacer les autres du m
 /* ---------- État d'écran ---------- */
 // Une seule chose par écran : le détail est sur une page à part, à un toucher. #repas est un onglet, #repas/menu une de ses pages
 const TABS = [['jour', 'Jour', 'M2.5 19.5l6.7-11 3.9 6.2 2.6-3.7 5.8 8.5zM17.4 3.9a1.9 1.9 0 100 3.8 1.9 1.9 0 000-3.8'], ['seance', 'Séance', 'M6.5 12h11M6.5 6v12M17.5 6v12M3.2 9v6M20.8 9v6'], ['repas', 'Repas', 'M5 3v5.5a3 3 0 006 0V3M8 3v18M17.5 21v-7.5h-3.2C14 8.5 15 4.5 17.5 3z'], ['corps', 'Corps', 'M6 3.5h12A2.5 2.5 0 0120.5 6v12a2.5 2.5 0 01-2.5 2.5H6A2.5 2.5 0 013.5 18V6A2.5 2.5 0 016 3.5zM7.5 10.5a4.6 4.6 0 019 0zM12 10.5l1.5-2.7']];
-const PAGES = { jour: ['conseils'], seance: ['go', 'bilan', 'programme', 'historique'], repas: ['semaine', 'mois', 'noter', 'menu', 'cible'], corps: ['bilan', 'pesee', 'mois', 'objectif', 'force'], reglages: ['sante', 'import', 'profil', 'copie'] };
+const PAGES = { jour: ['conseils'], seance: ['go', 'bilan', 'programme', 'historique'], repas: ['semaine', 'mois', 'noter', 'menu', 'cible'], corps: ['bilan', 'pesee', 'sante', 'mois', 'objectif', 'force'], reglages: ['sante', 'import', 'profil', 'copie'] };
 const route = () => { const [t, s] = location.hash.slice(1).split('/'); return PAGES[t] ? [t, PAGES[t].includes(s) ? s : ''] : ['jour', '']; }, tab = () => route()[0];
 let X = null, foodDay = null, foodMeal = null, weighDay = null, span = 0, picked = null, food = null, found = [], coach = '', busy = false, sample = window.claude?.use ? undefined : null, canImg = 4, solo = !window.claude?.use, metric = 'w', restT = null, restAll = 1, undo = null, pending = null, note = '', loading = false, late = false, wiping = false, shown = today();
 let at = null, fix = null, was = route(), from = 'corps', after = null, page = location.hash, week = null, plan3 = null, saved = null, sure = ''; // at : exercice choisi pendant la séance, sinon le premier qui n'est pas fini. fix : série notée que l'on corrige. from : onglet d'où l'on vient. after : à faire une fois la page changée. page : l'adresse affichée. week : semaines en arrière dans le bilan. plan3 : repas dont on montre les trois idées. saved : séance qui vient d'être terminée. sure : valeur étonnante qui attend un deuxième toucher
@@ -151,7 +151,7 @@ const worked = l => `${plural(l.ex.reduce((a, e) => a + e.sets.length, 0), 'sér
 
 /* ---------- Dessins ---------- */
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const I = { back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', down: 'M6 9.5l6 6 6-6', gear: 'M4 8h7M17 8h3M4 16h3M13 16h7M14 5.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6M10 13.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6', cam: 'M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8zM12 10.1a3.6 3.6 0 100 7.2 3.6 3.6 0 000-7.2', pic: 'M7 2.5h10A1.5 1.5 0 0118.5 4v16a1.5 1.5 0 01-1.5 1.5H7A1.5 1.5 0 015.5 20V4A1.5 1.5 0 017 2.5zM5.5 16l4-4 3 3 2-2 4 4M14.5 7.5h.01', pen: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', mic: 'M12 3a3 3 0 00-3 3v5.5a3 3 0 006 0V6a3 3 0 00-3-3zM5.5 11a6.5 6.5 0 0013 0M12 17.5V21M9 21h6', plus: 'M12 5v14M5 12h14', less: 'M5 12h14', ok: 'M5 12.5l4.5 4.5L19 7', redo: 'M4.5 12a7.5 7.5 0 107.5-7.5H7M10 1.5l-3 3 3 3', bars: 'M5 20v-6M12 20V4.5M19 20V10', cup1: 'M7.5 4h9v5.5a4.5 4.5 0 01-9 0zM7.5 6H4.3v.8a3.4 3.4 0 003.4 3.4M16.5 6h3.2v.8a3.4 3.4 0 01-3.4 3.4M12 14v3.5M8.2 20.5h7.6M9.8 20.5a2.2 2.2 0 014.4 0', fire: 'M12 3c.6 3.2 5.5 5.2 5.5 10.2a5.5 5.5 0 01-11 0c0-1.9.8-3.3 1.9-4.4.3 1.4 1 2.2 1.9 2.4C10 8.4 10.2 5.4 12 3z', egg: 'M12 3.5c3.2 0 6 5 6 9.2a6 6 0 01-12 0c0-4.2 2.8-9.2 6-9.2z',
+const I = { steps: 'M8 4c2 0 3 2 3 4.5 0 1.5-.5 2.5-.5 4h-4.5c0-1.5-1-2.5-1-4.5C5 5.5 6 4 8 4M6 15h4.5c0 2-.7 3-2.200 3S6 17 6 15M16 7c2 0 3 1.5 3 4 0 2-1 3-1 4.5h-4.5c0-1.5-.5-2.5-.5-4C13 9 14 7 16 7M13.5 18H18c0 2-.8 3-2.300 3s-2.200-1-2.200-3', sleep: 'M20 14.5A8.5 8.5 0 119.5 4a7 7 0 0010.5 10.5', rhr: 'M12 20.5S3.5 15.5 3.5 9.5A4.700 4.700 0 0112 6.700a4.700 4.700 0 018.5 2.800C20.5 15.5 12 20.5 12 20.5', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', down: 'M6 9.5l6 6 6-6', gear: 'M4 8h7M17 8h3M4 16h3M13 16h7M14 5.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6M10 13.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6', cam: 'M4 8h3.5l1.7-2.5h5.6L16.5 8H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 20H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 8zM12 10.1a3.6 3.6 0 100 7.2 3.6 3.6 0 000-7.2', pic: 'M7 2.5h10A1.5 1.5 0 0118.5 4v16a1.5 1.5 0 01-1.5 1.5H7A1.5 1.5 0 015.5 20V4A1.5 1.5 0 017 2.5zM5.5 16l4-4 3 3 2-2 4 4M14.5 7.5h.01', pen: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', mic: 'M12 3a3 3 0 00-3 3v5.5a3 3 0 006 0V6a3 3 0 00-3-3zM5.5 11a6.5 6.5 0 0013 0M12 17.5V21M9 21h6', plus: 'M12 5v14M5 12h14', less: 'M5 12h14', ok: 'M5 12.5l4.5 4.5L19 7', redo: 'M4.5 12a7.5 7.5 0 107.5-7.5H7M10 1.5l-3 3 3 3', bars: 'M5 20v-6M12 20V4.5M19 20V10', cup1: 'M7.5 4h9v5.5a4.5 4.5 0 01-9 0zM7.5 6H4.3v.8a3.4 3.4 0 003.4 3.4M16.5 6h3.2v.8a3.4 3.4 0 01-3.4 3.4M12 14v3.5M8.2 20.5h7.6M9.8 20.5a2.2 2.2 0 014.4 0', fire: 'M12 3c.6 3.2 5.5 5.2 5.5 10.2a5.5 5.5 0 01-11 0c0-1.9.8-3.3 1.9-4.4.3 1.4 1 2.2 1.9 2.4C10 8.4 10.2 5.4 12 3z', egg: 'M12 3.5c3.2 0 6 5 6 9.2a6 6 0 01-12 0c0-4.2 2.8-9.2 6-9.2z',
   b: 'M2.5 12h19M6.5 5.5v13M9.7 8v8M17.5 5.5v13M14.3 8v8', d: 'M8.5 12h7M8.5 7v10M15.5 7v10M5 9v6M19 9v6', m: 'M5 3.5h14M6.5 3.5v17M17.5 3.5v17M12 3.5v5M9.5 8.5h5M9.5 12h5M9.5 15.5h5M4 20.5h16', c: 'M3.5 3.5h17M8 3.5v4.2l4 2.8 4-2.8V3.5M12 10.5v5M12 15.5l-2.5 5M12 15.5l2.5 5M12 6.6v.01', tap: 'M3.5 19.5h13l3-13H17M12.3 4.3v.01M11.5 8l-3 2.5 2.8 2.4-1.8 3.6M11.5 8l2.3 2.3h2.2',
   glass: 'M7.5 3.5h9c.7 5.2-.9 9.2-4.5 9.2S6.8 8.7 7.5 3.5zM12 12.7v7.8M8.5 20.5h7', cup: 'M4.5 9.5h11.5v4.5a5 5 0 01-5 5H9.5a5 5 0 01-5-5zM16 11h1.4a2.4 2.4 0 010 4.8H15.6M8.3 3.8v2.4M12.2 3.8v2.4', shake: 'M7 8.5h10l-1.1 10.8a1.4 1.4 0 01-1.4 1.2h-5a1.4 1.4 0 01-1.4-1.2zM8.3 8.5V6h7.4v2.5M10.3 6V3.5h3.4V6M7.5 13.2h3.3',
   meal: ['M3 18.5h18M6.5 14.5a5.5 5.5 0 0111 0M12 3.5v2.7M4.2 8.2l1.9 1.5M19.8 8.2l-1.9 1.5', 'M12 8a4 4 0 100 8 4 4 0 000-8M12 2.5v1.8M12 19.7v1.8M2.5 12h1.8M19.7 12h1.8M5.3 5.3l1.3 1.3M17.4 17.4l1.3 1.3M18.7 5.3l-1.3 1.3M6.6 17.4l-1.3 1.3', 'M12 8c-2-1.6-6.5-1.4-6.5 4 0 4 2.6 8 4.7 8 .8 0 1.1-.4 1.8-.4s1 .4 1.8.4c2.1 0 4.7-4 4.7-8 0-5.4-4.5-5.6-6.5-4zM12 8c0-2 .8-3.6 2.6-4.5', 'M19.5 14.5a8 8 0 11-10-10 6.5 6.5 0 0010 10z'] };
@@ -315,6 +315,8 @@ function doNow(x) { // une carte, un gros bouton. Tout le reste de « Jour » se
 }
 const newRecap = x => { const from = C.addDays(C.monday(x.T), -7); return C.gap(C.monday(x.T), x.T) < 3 && ui('seen')?.w !== from && recap(x, 1).any; }; // du lundi au mercredi, le bilan de la semaine finie attend d'être lu
 const recap = (x, n) => C.recap(x.dd, x.intake, x.L, x.t, x.p.freq, C.addDays(C.monday(x.T), -7 * n), x.T);
+// Le raccourci signé, rangé dans le dépôt : l'iPhone l'ouvre directement dans l'app Raccourcis
+const SHORTCUT = 'https://github.com/kais1212/kais1212/raw/claude/dazzling-brown-o0uckz/raccourci/coach-muscu.shortcut';
 const V = {
   jour(x) {
     if (!x.p && loading) return hero('<h1>Chargement de tes données…</h1>', ' talk');
@@ -429,7 +431,11 @@ const V = {
     const [v, how] = level(x, metric), side = Object.keys(UNIT).slice(3), other = side.includes(metric);
     return `<header><h1 class="big" id="lv">${v}</h1><p class="mute" id="lh">${how}</p></header>
       <section>${metric === 'w' ? trail(x) : ''}<div class="seg">${['w', 'bf', 'mm'].map(k => `<button data-metric="${k}" aria-pressed="${metric === k}">${UNIT[k][0]}</button>`).join('')}<label class="pick${other ? ' on' : ''}">${other ? UNIT[metric][0] : 'Autre'}<select id="metric" aria-label="Autre mesure">${other ? '' : '<option value="" disabled selected>Choisir</option>'}${opt(Object.fromEntries(side.map(k => [k, UNIT[k][0]])), metric)}</select></label></div>
-      <svg class="chart" id="chart" role="img" aria-label="${UNIT[metric][0]}, 90 derniers jours"></svg><button class="go" data-go="corps/pesee">Ajouter une pesée</button><div class="rows">${x.t ? link('corps/bilan', 'Bilan de la semaine', `${x.week.done} sur ${x.week.goal} séances`) : ''}${x.goals ? link('corps/mois', 'Mes objectifs', `${fr((ahead(x) || step(x)).kg)} kg ${month((ahead(x) || step(x)).end)}`) : x.t ? link('corps/objectif', 'Objectif', `${fr(x.road.kg)} kg${x.road.eta ? ', ' + month(x.road.eta) : ''}`) : ''}${link('corps/force', 'Ma force')}</div></section>`;
+      <svg class="chart" id="chart" role="img" aria-label="${UNIT[metric][0]}, 90 derniers jours"></svg><button class="go" data-go="corps/pesee">Ajouter une pesée</button><div class="rows">${x.t ? link('corps/bilan', 'Bilan de la semaine', `${x.week.done} sur ${x.week.goal} séances`) : ''}${x.goals ? link('corps/mois', 'Mes objectifs', `${fr((ahead(x) || step(x)).kg)} kg ${month((ahead(x) || step(x)).end)}`) : x.t ? link('corps/objectif', 'Objectif', `${fr(x.road.kg)} kg${x.road.eta ? ', ' + month(x.road.eta) : ''}`) : ''}${vital(x).length ? link('corps/sante', 'Pas, sommeil, pouls') : ''}${link('corps/force', 'Ma force')}</div></section>`;
+  },
+  'corps/sante'(x) { // la dernière valeur de chacun, et sa moyenne
+    const l = vital(x), when = (k, d) => k === 'sleep' && d === x.T ? 'cette nuit' : d === x.T ? 'aujourd’hui' : d === C.addDays(x.T, -1) ? 'hier' : nice(d);
+    return `${head('Pas, sommeil, pouls', 'corps', 'Corps')}<section>${l.map(q => `<div class="card vital"><i>${svg(I[q.k])}</i><div><b class="num">${fr(q.v, q.k === 'sleep' ? 1 : 0)}<small>${VITAL[q.k][0]}</small></b><small>${VITAL[q.k][1]}, ${when(q.k, q.d)}</small></div><p><b>${fr(q.mean, q.k === 'sleep' ? 1 : 0)}</b><small>en moyenne</small></p></div>`).join('') || '<p>Pas encore de mesure.</p>'}</section>`;
   },
   'corps/bilan'(x) { // une semaine, du lundi au dimanche : quatre pastilles, et une seule chose à changer
     if (!x.t) return V.jour(x);
@@ -470,15 +476,15 @@ const V = {
 
   reglages(x) {
     const ds = measured(x);
-    return `${head('Réglages', 'jour', 'Jour')}<section><div class="rows">${link('reglages/sante', 'Poids automatique', ui('mail') ? 'Relié' : '')}${link('reglages/import', 'Importer Santé ou Zepp Life')}${x.t ? link('corps/objectif', 'Objectif', fr(x.road.kg) + ' kg') : ''}${x.p ? link('reglages/profil', 'Mon programme', `${x.p.freq} séances`) : ''}${link('reglages/copie', 'Sauvegarder ou effacer')}</div>
+    return `${head('Réglages', 'jour', 'Jour')}<section><div class="rows">${link('reglages/sante', 'Santé automatique', ui('mail') ? 'Relié' : '')}${link('reglages/import', 'Importer Santé ou Zepp Life')}${x.t ? link('corps/objectif', 'Objectif', fr(x.road.kg) + ' kg') : ''}${x.p ? link('reglages/profil', 'Mon programme', `${x.p.freq} séances`) : ''}${link('reglages/copie', 'Sauvegarder ou effacer')}</div>
       <p class="mute">${ds.length ? `Dernière mesure : ${dot(nice(ds[ds.length - 1]))}` : 'Aucune mesure importée.'} <span id="status">${esc(status)}</span>.</p></section>`;
   },
   'reglages/sante'() {
     const on = ui('mail'), step = (id, n, title, body) => on ? fold(id, title, body) : `<div class="how card"><h2>${n}. ${title}</h2>${body}</div>`, go = `<button class="go" data-a="mail"${mailing ? ' disabled' : ''}>${on ? 'Vérifier maintenant' : 'Relier Gmail'}</button>`, said = `<p id="mailsaid" role="status">${mailSaid ? `<b>${esc(mailSaid)}</b>` : ''}</p>`;
-    return glue(`${head('Poids automatique', 'reglages', 'Réglages')}<section><p>${on ? 'Relié. L’app cherche ta pesée dans Gmail à chaque ouverture.' : 'Tu te pèses, ton iPhone t’envoie ton poids par e-mail, l’app le note.'}</p>${on ? said + go : ''}
-      <div class="${on ? 'rows' : ''}">${step('ms-1', 1, 'Crée le raccourci', '<ol><li>App Raccourcis, touche « + ».</li><li>Ajoute l’action « Rechercher des échantillons de l’app Santé ». Type : Poids. Trier par : Date de début, le plus récent d’abord. Limiter : 1.</li><li>Ajoute l’action « Envoyer un e-mail ». Destinataire : ton adresse Gmail. Message : ok.</li><li>Déplie cette action. Dans « Objet », écris <b>Coach muscu poids</b>, un espace, la variable Échantillons de santé, un espace, puis la même variable.</li><li>Touche la première variable et choisis « Valeur ». Touche la seconde et choisis « Date de début ».</li><li>Coupe l’option qui affiche l’e-mail avant l’envoi.</li><li>Lance le raccourci une fois et accepte ce que l’iPhone demande.</li></ol>')}
-      ${step('ms-2', 2, 'Fais-le partir tout seul', '<ol><li>Raccourcis, onglet Automatisation, « + », puis App.</li><li>Choisis Zepp Life, coche « Est fermée » et décoche « Est ouverte ».</li><li>Choisis « Exécuter immédiatement », puis ton raccourci.</li></ol>')}</div>
-      ${on ? '<button class="txt" data-a="unmail">Ne plus relier</button>' : `<div class="how card"><h2>3. Relie Gmail</h2><p>Claude te demande ton accord. L’app cherche seulement les e-mails « Coach muscu » et n’y touche pas.</p>${said}${go}</div>`}</section>`);
+    return glue(`${head('Santé automatique', 'reglages', 'Réglages')}<section><p>${on ? 'Relié. L’app cherche tes mesures dans Gmail à chaque ouverture.' : 'Ton iPhone t’envoie poids, masse grasse, pas, sommeil et pouls par e-mail. L’app les note.'}</p>${on ? said + go : ''}
+      <div class="${on ? 'rows' : ''}">${step('ms-1', 1, 'Ajoute le raccourci', `<a class="btn" href="${SHORTCUT}" target="_blank" rel="noopener">Télécharger le raccourci</a><ol><li>Ouvre le fichier téléchargé : l’app Raccourcis s’affiche.</li><li>Touche « Ajouter le raccourci » et tape ton adresse Gmail.</li><li>Dans Raccourcis, lance « Coach muscu » une fois et accepte tout ce que l’iPhone demande.</li></ol>`)}
+      ${step('ms-2', 2, 'Fais-le partir tout seul', '<ol><li>App Raccourcis, onglet Automatisation, « + », puis App.</li><li>Choisis Zepp Life, coche « Est fermée » et décoche « Est ouverte ».</li><li>Choisis « Exécuter immédiatement », puis « Coach muscu ».</li></ol>')}</div>
+      ${on ? '<button class="txt" data-a="unmail">Ne plus relier</button>' : `<div class="how card"><h2>3. Relie Gmail</h2><p>Claude te demande ton accord. L’app ouvre seulement les e-mails « Coach muscu » et n’y touche pas.</p>${said}${go}</div>`}</section>`);
   },
   'reglages/import'(x) {
     const first = measured(x).length < 3, steps = (id, title, body) => first ? `<div class="how card"><h2>${title}</h2>${body}</div>` : fold(id, title, body); // en clair tant que rien n'est importé
@@ -502,6 +508,7 @@ const fatty = q => [q.bf && fr(q.bf) + '\u00a0% de gras', q.mm && fr(q.mm) + '\u
 const quick = (soft, m) => { const im = sample !== null && canImg, to = m == null ? 'data-go="repas/noter"' : `data-else="${m}"`; return `<div class="quick"><button${soft ? '' : ' class="go"'} ${to} aria-label="${sample === null ? 'Chercher' : 'Dire ou écrire'} ce que j’ai mangé">${sample === null ? `${svg(I.pen)}Écrire` : `${svg(I.mic)}Parler`}</button>${im ? `<button data-a="pics" aria-label="Photo de mon assiette, ou capture d’une commande">${svg(I.cam)}Photo</button>` : ''}</div>`; };
 // Corps : nom, unité, précision de chaque mesure. Les trois premières ont leur bouton
 const UNIT = { w: ['Poids', 'kg', 'dernière pesée'], bf: ['Gras', '%', 'dernière mesure'], mm: ['Muscle', 'kg', 'dernière mesure'], steps: ['Pas', '', 'par jour'], sleep: ['Sommeil', 'h', 'par nuit'], rhr: ['Pouls', '', 'battements par minute, au repos'], lift: ['Muscu', 'min', 'par séance, les 7 dernières'], cardio: ['Cardio', 'min', 'par jour de cardio, les 7 derniers'] };
+const VITAL = { steps: ['', 'pas'], sleep: ['h', 'sommeil'], rhr: ['', 'pouls au repos'] }, vital = x => Object.keys(VITAL).map(k => ({ k, l: C.series(x.dd, k, C.addDays(x.T, -13), x.T).slice(-7) })).filter(q => q.l.length).map(({ k, l }) => ({ k, d: l.at(-1).d, v: l.at(-1).v, mean: C.mean(l.map(p => p.v)) }));
 function level(x, k) { // le chiffre du moment, et ce qu'il fait. Poids, gras et muscle : ce qu'a dit la balance, pas une moyenne
   const { st } = x, c = st.comp, mean = C.mean(C.series(x.dd, k, '0000', x.T).slice(-7).map(p => p.v)), v = { w: st.now, bf: st.fat }[k] ?? (['lift', 'cardio'].includes(k) ? mean : st[k] ?? mean);
   const how = v == null ? 'Pas encore de mesure' : k === 'w' && st.wd ? `${st.wd === x.T ? 'aujourd’hui' : nice(st.wd)}${st.rate == null ? '' : `, ${signed(C.r1(st.rate))} kg par semaine`}` : k === 'bf' && c ? `${signed(c.fat)} kg de gras en ${c.days} jours` : k === 'mm' && c ? `${signed(c.lean)} kg de masse maigre en ${c.days} jours` : UNIT[k][2];
@@ -800,27 +807,39 @@ function imported(r) {
   if (!made) toast('Import terminé');
 }
 
-/* ---------- Pesée envoyée par le raccourci de l'iPhone ---------- */
-// L'app interroge Gmail elle-même, sans passer par Claude : cela n'entame pas la limite d'utilisation. Elle cherche un seul objet, et ne modifie rien dans la boîte
+/* ---------- Mesures envoyées par le raccourci de l'iPhone ---------- */
+// L'app interroge Gmail elle-même, sans passer par Claude : cela n'entame pas la limite d'utilisation. Elle cherche un seul objet, n'ouvre que ces e-mails-là, et ne modifie rien dans la boîte
 const MAIL = { query: 'subject:"Coach muscu" newer_than:30d', pageSize: 40 }, DENIED = ['consent_denied', 'not_in_manifest'], NOMAIL = [...DENIED, 'not_granted', 'consent_required', 'cancelled'], CUT = ['server_not_connected', 'needs_reauth'], HELD = ['approval_required', 'blocked_by_policy'];
+const SENT = { w: 'poids', bf: 'masse grasse', steps: 'pas', sleep: 'sommeil', rhr: 'pouls' }, and = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} et ${l.at(-1)}` : l[0];
 let mailAt = 0, mailing = false, mailSaid = '';
 const noWeigh = d => { const k = mk('body-', d), { t, ...old } = days()[d], { w, bf, mm, vf, ...rest } = old; put(k, d, { ...rest, x: 1 }); return () => put(k, d, old); }; // rend de quoi annuler
+const unsend = add => { for (const d in add) { const { t, ...cur } = days()[d] || {}; for (const k in add[d]) if (cur[k] === add[d][k]) { delete cur[k]; if (k === 'w') cur.x = 1; } put(mk('body-', d), d, cur); } }; // « Annuler » : ce qui a changé depuis reste
+const mailText = r => { let s = ''; (function walk(q) { if (typeof q === 'string') s ||= q; else if (typeof q?.plaintextBody === 'string') s = q.plaintextBody; else if (q && typeof q === 'object') Object.values(q).forEach(v => typeof v === 'object' && walk(v)); })(r?.payload ?? r); return s; };
+async function openMails(mcp, list) { // les e-mails complets pas encore lus, du plus récent au plus ancien, un par jour d'envoi : chacun raconte plusieurs jours
+  const key = q => `${q.d} ${String(q.m).padStart(4, '0')}`, l = list.sort((a, b) => key(a) < key(b) ? 1 : -1), seen = ui('mail')?.at || '', out = [];
+  for (const q of l.filter((q, i) => key(q) > seen && l.findIndex(o => o.d === q.d) === i).slice(0, 8)) out.push(Imports.parseHealth(mailText(await mcp.callTool('Gmail', 'get_message', { messageId: q.id, messageFormat: 'PLAIN_TEXT' })), q));
+  return { read: out, at: out.length ? key(l[0]) : seen, last: l[0] };
+}
 async function readMail(asked) { // asked : par le bouton. Sinon à l'ouverture, au plus toutes les dix minutes, et jamais avant d'avoir reçu les données du compte
   if (mailing || !asked && (!ui('mail') || !synced || document.hidden || Date.now() - mailAt < 6e5)) return;
   if (!synced) { mailSaid = window.claude?.use && !solo ? 'Tes données arrivent. Réessaie dans un instant.' : 'Ça ne marche que dans l’app ouverte depuis Claude.'; return render(); }
   mailing = true; mailAt = Date.now(); if (asked) { mailSaid = 'Recherche dans Gmail…'; render(); }
   try {
     const mcp = await claude.use('mcp'); if (!mcp) throw { code: 'not_granted' };
-    const r = await mcp.callTool('Gmail', 'search_threads', MAIL), got = Imports.parseMails(r?.payload ?? r, C.iso(new Date())), had = days(), day = d => d === today() ? 'aujourd’hui' : nice(d);
+    const r = await mcp.callTool('Gmail', 'search_threads', MAIL), got = Imports.parseMails(r?.payload ?? r, C.iso(new Date())), box = await openMails(mcp, got.health), day = d => d === today() ? 'aujourd’hui' : nice(d), all = {}, add = {}, had = days();
+    for (const o of [...box.read, got.days]) for (const d in o) all[d] = { ...o[d], ...all[d] }; // l'e-mail le plus récent a raison
+    for (const d in all) for (const k in all[d]) if (!(had[d]?.[k] ?? 0) && !(had[d]?.x && (k === 'w' || k === 'bf'))) (add[d] ??= {})[k] = all[d][k]; // une valeur déjà notée, corrigée ou supprimée à la main reste telle quelle
     if (asked || ui('mail')) { // coupé pendant la recherche : rien ne se note
-      if (!ui('mail')) setUi('mail', { on: 1 });
-      const all = Object.keys(got.days).sort(), last = all[all.length - 1], l = all.filter(d => !had[d]?.w && !had[d]?.x); // un poids déjà noté, corrigé ou supprimé à la main reste tel quel
-      addDays(Object.fromEntries(l.map(d => [d, got.days[d]]))); ready();
-      mailSaid = l.length > 1 ? `${l.length} pesées notées.` : l.length ? dot(`Noté : ${fr(got.days[l[0]].w)} kg, ${day(l[0])}`) : last ? dot(`Rien de nouveau. Dernière reçue : ${fr(got.days[last].w)} kg, ${day(last)}`) : got.bare ? 'E-mail reçu, mais sans la date : ajoute un espace puis « Date de début » dans l’objet.' : got.n ? 'E-mail reçu, mais sans poids : vérifie la variable « Valeur » dans l’objet.' : 'Relié. Aucun e-mail du raccourci pour l’instant : lance-le une fois, puis vérifie.';
-      if (l.length) toast(reached(l) || (l.length > 1 ? `${l.length} pesées reçues de Santé` : `Pesée reçue de Santé : ${fr(got.days[l[0]].w)} kg`), () => l.forEach(d => days()[d]?.w === got.days[d].w && noWeigh(d)));
+      if (!ui('mail') || box.read.length) setUi('mail', { on: 1, ...(box.at && { at: box.at }) });
+      const l = Object.keys(add).sort(), ws = l.filter(d => add[d].w), ks = Object.keys(SENT).filter(k => l.some(d => add[d][k] != null)), only = ks.length === 1 && ws.length > 0, old = Object.keys(got.days).sort().pop();
+      const names = ks.map(k => k === 'w' && ws.length === 1 ? `${fr(add[ws[0]].w)} kg` : SENT[k]), miss = box.read[0] ? Object.keys(SENT).filter(k => !Object.values(box.read[0]).some(o => o[k] != null)) : [], none = miss.length === 5;
+      addDays(add); ready();
+      mailSaid = none && !l.length ? 'E-mail reçu, mais vide. Ouvre l’app Santé, touche ta photo en haut, « Apps », « Raccourcis », et autorise tout. Puis relance le raccourci.'
+        : (only ? ws.length > 1 ? `${ws.length} pesées notées.` : dot(`Noté : ${fr(add[ws[0]].w)} kg, ${day(ws[0])}`) : l.length ? `Noté : ${and(names)}.` : box.last ? dot(`Rien de nouveau. Dernier e-mail : ${day(box.last.d)}`) : old ? dot(`Rien de nouveau. Dernière reçue : ${fr(got.days[old].w)} kg, ${day(old)}`) : got.bare ? 'E-mail reçu, mais sans la date : ajoute un espace puis « Date de début » dans l’objet.' : got.n ? 'E-mail reçu, mais illisible : supprime le raccourci, puis ajoute-le de nouveau.' : 'Relié. Aucun e-mail du raccourci pour l’instant : lance-le une fois, puis vérifie.') + (miss.length && !none ? ` Rien pour : ${and(miss.map(k => SENT[k]))}.` : '');
+      if (l.length) toast(reached(ws) || (only ? ws.length > 1 ? `${ws.length} pesées reçues de Santé` : `Pesée reçue de Santé : ${fr(add[ws[0]].w)} kg` : `Reçu de Santé : ${and(names)}`), () => unsend(add));
     }
   } catch (e) {
-    if (DENIED.includes(e?.code) && ui('mail')) { drop('mail'); if (!asked) toast('Poids automatique arrêté : Gmail n’est plus autorisé'); } // accès retiré : ne plus rien demander tout seul, mais le dire
+    if (DENIED.includes(e?.code) && ui('mail')) { drop('mail'); if (!asked) toast('Santé automatique arrêtée : Gmail n’est plus autorisé'); } // accès retiré : ne plus rien demander tout seul, mais le dire
     mailSaid = NOMAIL.includes(e?.code) ? 'Gmail n’est pas autorisé. Touche « ••• » tout en haut, « Plus », « Autorisations » (ou « Permissions »), active Gmail, puis touche encore ce bouton.' : CUT.includes(e?.code) ? 'Gmail n’est plus relié à Claude : reconnecte-le dans les réglages de Claude, rubrique Connecteurs.' : HELD.includes(e?.code) ? 'Claude bloque cette recherche : autorise Gmail dans les réglages de Claude, rubrique Connecteurs.' : 'Gmail ne répond pas. Réessaie plus tard.';
   }
   mailing = false; asked && ui('mail') ? render(true) : soft();
@@ -840,7 +859,7 @@ const copy = async (text, ok) => { try { await navigator.clipboard.writeText(tex
 let onto = null; // la carte qui attend une image de plus, ou 'joint' : le message en cours
 const pick = id => { const e = $(id); e.value = ''; e.click(); }; // ouvre l'appareil photo ou la photothèque
 const ACT = {
-  mail() { readMail(true); }, unmail() { const old = ui('mail'); drop('mail'); mailSaid = ''; render(true); toast('L’app ne cherche plus dans Gmail', () => setUi('mail', { on: old.on })); },
+  mail() { readMail(true); }, unmail() { const old = ui('mail'); drop('mail'); mailSaid = ''; render(true); toast('L’app ne cherche plus dans Gmail', () => setUi('mail', { on: 1, ...(old.at && { at: old.at }) })); },
   pics() { onto = null; pick('pics'); }, clip() { onto = 'joint'; pick('pics'); }, scale() { pick('scale'); },
   undo() { undo?.(); $('toast').className = ''; render(); },
   norest() { restT = null; render(); }, more() { restT = Math.max(restT, Date.now()) + 30000; restAll = Math.max(restAll, restT - Date.now()); tick(); hold(); },

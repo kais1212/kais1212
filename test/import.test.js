@@ -72,14 +72,29 @@ test('Zepp Life : pesées de plusieurs personnes', () => {
 });
 test('pesées reçues par e-mail depuis le raccourci', () => {
   const T = O.today, m = (subject, snippet = 'ok') => ({ id: 'a', subject, snippet, sender: 'x@example.com' }), q = (...l) => I.parseMails({ threads: l.map(s => ({ id: 't', messageCount: 1, messages: [typeof s === 'string' ? m(s) : s] })) }, T);
-  A.deepEqual(q('Coach muscu poids 81,4 kg 20 déc. 2026 à 08:15'), { n: 1, bare: 0, days: { '2026-12-20': { w: 81.4 } } });
+  A.deepEqual(q('Coach muscu poids 81,4 kg 20 déc. 2026 à 08:15'), { n: 1, bare: 0, days: { '2026-12-20': { w: 81.4 } }, health: [] });
   for (const d of ['1 déc. 2026 à 08:15', '1er décembre 2026', '01/12/2026 08:15', '2026-12-01T08:15:00+01:00', '1 déc. 2026, 08:15']) A.deepEqual(q(`Coach muscu poids 81.4000015258789 ${d}`).days, { '2026-12-01': { w: 81.4 } }, d); // tous les formats de date de l'iPhone
   A.deepEqual(q('Coach muscu poids 90 kg 15 août 2026 à 7:05', 'Coach muscu poids 89,5\u202fkg 3 févr. 2026 à 07:05').days, { '2026-08-15': { w: 90 }, '2026-02-03': { w: 89.5 } });
   A.deepEqual(q(m('Coach muscu', 'Poids : 81,4 kg 20 déc. 2026 à 08:15 Envoyé de mon iPhone')).days, { '2026-12-20': { w: 81.4 } }); // dans le message plutôt que dans l'objet
   A.deepEqual(q('Coach muscu poids 82 kg 20 déc. 2026 à 19:40', 'Coach muscu poids 81 kg 20 déc. 2026 à 07:10', 'Coach muscu poids 81,6 kg 20 déc. 2026 à 12:00').days, { '2026-12-20': { w: 81 } }); // la première du jour
-  A.deepEqual(q('Coach muscu poids 81,4 kg', 'Coach muscu poids', 'Coach muscu poids 81,427 déc. 2026'), { n: 3, bare: 2, days: {} }); // sans date : jamais attribué au jour de l'e-mail
+  A.deepEqual(q('Coach muscu poids 81,4 kg', 'Coach muscu poids', 'Coach muscu poids 81,427 déc. 2026'), { n: 3, bare: 2, days: {}, health: [] }); // sans date : jamais attribué au jour de l'e-mail
   A.deepEqual(q('Poids 80 kg 20 déc. 2026', 'Re: ton abonnement', 'Coach muscu poids 8140 kg 20 déc. 2026', 'Coach muscu poids 12 kg 20 déc. 2026', 'Coach muscu poids 81 kg 31 févr. 2026', 'Coach muscu poids 81 kg 20 déc. 2027').days, {}); // autre objet, valeur ou date impossible, demain
-  for (const x of [{}, null, undefined, 'x', { threads: null }, { threads: [{ messages: [{ subject: 4 }] }] }]) A.deepEqual(I.parseMails(x, T), { n: 0, bare: 0, days: {} });
+  for (const x of [{}, null, undefined, 'x', { threads: null }, { threads: [{ messages: [{ subject: 4 }] }] }]) A.deepEqual(I.parseMails(x, T), { n: 0, bare: 0, days: {}, health: [] });
+});
+// Le corps d'un e-mail, comme l'écrit le raccourci : valeur, début, puis fin (sommeil) et source si elles sont là
+const mail = o => ['poids', 'gras', 'pas', 'pouls', 'sommeil'].map(k => { const l = o[k] || [], f = k === 'sommeil' ? ['valeur', 'debut', 'fin', 'source'] : ['valeur', 'debut', 'source']; return `#${k} ${k === 'sommeil' ? 3 : 4}\n${f.map((n, i) => `@${n}\n${l.map(q => q[i] ?? '').filter(q => q !== '').join('\n')}\n`).join('')}`; }).join('') + '#fin';
+test('e-mail complet du raccourci : mêmes règles que l’export Santé, jamais un jour incomplet', () => {
+  const T = O.today, sent = { d: T, m: 495 }, day = n => C.addDays(T, -n), H = (o, s = sent) => I.parseHealth(mail(o), s); // T : le 24, envoyé à 8 h 15
+  const all = { poids: [[81.4, day(0) + ' 08:10'], [82.9, day(1) + ' 21:00'], ['81,6', day(1) + ' 07:00']], gras: [[0.184, day(0) + ' 08:10'], ['18,9', day(1) + ' 07:00']], pas: [[512, day(0) + ' 00:00'], ['8 240', day(1) + ' 00:00'], [10321.6, day(2) + ' 00:00'], [900, day(4) + ' 09:00']], pouls: [[57.6, day(0) + ' 07:00'], [61, day(0) + ' 08:00']], sommeil: [['Core', day(1) + ' 23:30', day(0) + ' 03:00', 'Montre'], ['Paradoxal', day(0) + ' 02:30', day(0) + ' 06:30', 'Montre'], ['Éveillé', day(0) + ' 06:30', day(0) + ' 07:30', 'Montre'], ['Au lit', day(1) + ' 22:00', day(0) + ' 07:30', 'iPhone'], ['Asleep', day(1) + ' 23:40', day(0) + ' 05:00', 'iPhone']] };
+  A.deepEqual(H(all), { [day(0)]: { w: 81.4, bf: 18.4, rhr: 58, sleep: 7 }, [day(1)]: { w: 81.6, bf: 18.9, steps: 8240 }, [day(2)]: { steps: 10322 } });
+  A.deepEqual(I.parseHealth(mail(all).replace(/\n/g, ' '), sent)[day(0)].w, 81.4); // retours à la ligne perdus
+  A.deepEqual(H({ pas: [[3000, day(1) + ' 09:00', 'iPhone'], [2000, day(1) + ' 12:00', 'iPhone'], [6000, day(1) + ' 09:00', 'Montre']] }), { [day(1)]: { steps: 6000 } }); // iPhone et montre : jamais additionnés
+  A.deepEqual(H({ pas: [[3000, day(1) + ' 09:00'], [2000, day(1) + ' 12:00']] }), {}); // sans la source, impossible de savoir s'ils se répètent
+  A.deepEqual(H({ poids: [[81.4, '24 déc. 2026 à 08:10'], [81.6, '1er déc. 2026 à 08:10']] }), { [T]: { w: 81.4 } }); // date écrite à la française, et mesure trop vieille
+  A.deepEqual(H({ sommeil: [['Endormi', day(3) + ' 23:00', day(2) + ' 07:00'], ['Endormi', day(1) + ' 23:00', day(0) + ' 02:00']] }, { d: T, m: 150 }), {}); // première nuit coupée par la période, et nuit pas finie
+  A.deepEqual(H({ poids: [[8140, day(0) + ' 08:10']], gras: [[0, day(0) + ' 08:10']], pas: [[0, day(1) + ' 00:00']], pouls: [[12, day(0) + ' 07:00']] }), {});
+  for (const x of ['', 'ok', null, undefined, '#poids 4', '#poids 4\n@valeur\n81\n@debut\n', '#poids 4\n@valeur\n81\n82\n@debut\n2026-12-24 08:00', '#pas 4\n@valeur\n9000\n@debut\n2026-13-45 00:00', '#sommeil 3\n@valeur\nCore\n@debut\n2026-12-23 23:00\n@fin\n']) A.deepEqual(I.parseHealth(x, sent), {}, String(x));
+  const found = subject => I.parseMails({ threads: [{ messages: [{ id: 'k', subject, snippet: '#poids 4' }] }] }, T); A.deepEqual(found('Coach muscu sante 2026-12-24 08:15'), { n: 1, bare: 0, days: {}, health: [{ id: 'k', d: T, m: 495 }] }); A.equal(found('Coach muscu Santé 24 déc. 2026 à 08:15').health[0].m, 495); for (const s of ['Coach muscu sante', 'Coach muscu sante 2026-12-25 08:15', 'Coach muscu sante 2026-02-31 08:15']) A.deepEqual(found(s).health, [], s);
 });
 test('texte collé depuis un Raccourci', () => {
   const T = O.today, q = s => I.parseQuick(s, T);

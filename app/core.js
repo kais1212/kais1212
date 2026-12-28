@@ -199,7 +199,11 @@ const Core = (() => {
     return { week: Math.floor(n / p.freq), done: n % p.freq, away };
   }
   // La prochaine séance. Une semaine finie, on repart à Push ; une semaine coupée, on reprend où elle s'est arrêtée : aucun jour n'est sauté
+  // Haut vient de faire travailler tout le haut du corps : le lendemain, les jambes passent devant Push et Pull
   function next(lifts, today) { // lifts : la plus récente d'abord
+    const l = lifts[0], name = turnOf(lifts, today); return l?.name === 'Haut' && gap(l.d, today) < 2 && ['Push', 'Pull'].includes(name) ? 'Legs' : name;
+  }
+  function turnOf(lifts, today) {
     const base = ['Push', 'Pull', 'Legs'], turn = n => base.indexOf(n === 'Bas' ? 'Legs' : n), lead = lifts[0]?.name; // Bas vaut Legs dans le tour : jamais deux séances de jambes de suite
     const one = lifts.at(-1), n = one?.name === 'Haut' ? 3 : turn(one?.name); if (n > 0 && gap(monday(one.d), one.d) >= n) lifts = lifts.concat(base.slice(0, n).reverse().map(name => ({ d: monday(one.d), name }))); // l'app commence en cours de semaine, par Legs par exemple : Push et Pull viennent d'être faits, sans elle
     const day = lifts[0]?.d === today ? addDays(today, 1) : today, mon = monday(day); // séance du jour déjà faite : la prochaine est pour demain au plus tôt
