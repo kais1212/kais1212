@@ -316,7 +316,7 @@ function doNow(x) { // une carte, un gros bouton. Tout le reste de « Jour » se
 const newRecap = x => { const from = C.addDays(C.monday(x.T), -7); return C.gap(C.monday(x.T), x.T) < 3 && ui('seen')?.w !== from && recap(x, 1).any; }; // du lundi au mercredi, le bilan de la semaine finie attend d'être lu
 const recap = (x, n) => C.recap(x.dd, x.intake, x.L, x.t, x.p.freq, C.addDays(C.monday(x.T), -7 * n), x.T);
 // Le raccourci signé, rangé dans le dépôt : l'iPhone l'ouvre directement dans l'app Raccourcis
-const SHORTCUT = 'https://github.com/kais1212/kais1212/raw/claude/dazzling-brown-o0uckz/raccourci/Coach%20muscu%20Gmail.shortcut';
+const SHORTCUT = 'https://github.com/kais1212/kais1212/raw/claude/dazzling-brown-o0uckz/raccourci/Sante%20Coach.shortcut';
 const V = {
   jour(x) {
     if (!x.p && loading) return hero('<h1>Chargement de tes données…</h1>', ' talk');
@@ -482,8 +482,8 @@ const V = {
   'reglages/sante'() {
     const on = ui('mail'), step = (id, n, title, body) => on ? fold(id, title, body) : `<div class="how card"><h2>${n}. ${title}</h2>${body}</div>`, go = `<button class="go" data-a="mail"${mailing ? ' disabled' : ''}>${on ? 'Vérifier maintenant' : 'Relier Gmail'}</button>`, said = `<p id="mailsaid" role="status">${mailSaid ? `<b>${esc(mailSaid)}</b>` : ''}</p>`;
     return glue(`${head('Santé automatique', 'reglages', 'Réglages')}<section><p>${on ? 'Relié. L’app cherche tes mesures dans Gmail à chaque ouverture.' : 'Ton iPhone t’envoie poids, masse grasse, pas, sommeil et pouls par e-mail. L’app les note.'}</p>${on ? said + go : ''}
-      <div class="${on ? 'rows' : ''}">${step('ms-1', 1, 'Ajoute le raccourci', `<a class="btn" href="${SHORTCUT}" target="_blank" rel="noopener">Télécharger le raccourci</a><ol><li>Ouvre le fichier téléchargé : l’app Raccourcis s’affiche.</li><li>Touche « Ajouter le raccourci » et tape ton adresse Gmail.</li><li>Dans Raccourcis, lance « Coach muscu Gmail » et accepte ce que l’iPhone demande.</li><li>Gmail s’ouvre, l’e-mail est prêt : touche la flèche d’envoi.</li></ol>`)}
-      ${step('ms-2', 2, 'Fais-le s’ouvrir tout seul', '<ol><li>App Raccourcis, onglet Automatisation, « + », puis App.</li><li>Choisis Zepp Life, coche « Est fermée » et décoche « Est ouverte ».</li><li>Choisis « Exécuter immédiatement », puis « Coach muscu Gmail ». Il reste juste la flèche d’envoi à toucher.</li></ol>')}</div>
+      <div class="${on ? 'rows' : ''}">${step('ms-1', 1, 'Ajoute le raccourci', `<a class="btn" href="${SHORTCUT}" target="_blank" rel="noopener">Télécharger le raccourci</a><ol><li>Ouvre le fichier téléchargé : l’app Raccourcis s’affiche.</li><li>Touche « Ajouter le raccourci » et colle ton code Google, qui commence par « AKfy ».</li><li>Dans Raccourcis, lance « Sante Coach » et choisis « Toujours autoriser ». « Mesures envoyées » s’affiche.</li></ol><p class="mute">Ton code est sur script.google.com : ouvre ton projet, puis Déployer, Gérer les déploiements.</p>`)}
+      ${step('ms-2', 2, 'Fais-le partir tout seul', '<ol><li>App Raccourcis, onglet Automatisation, « + », puis App.</li><li>Choisis Zepp Life, coche « Est fermée » et décoche « Est ouverte ».</li><li>Choisis « Exécuter immédiatement », puis « Sante Coach ». Tu n’as plus rien à toucher.</li></ol>')}</div>
       ${on ? '<button class="txt" data-a="unmail">Ne plus relier</button>' : `<div class="how card"><h2>3. Relie Gmail</h2><p>Claude te demande ton accord. L’app ouvre seulement les e-mails « Coach muscu » et n’y touche pas.</p>${said}${go}</div>`}</section>`);
   },
   'reglages/import'(x) {
