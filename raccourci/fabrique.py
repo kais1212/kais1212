@@ -1,6 +1,8 @@
 """Fabrique le raccourci iPhone « Coach muscu » : il lit Santé et envoie les mesures par e-mail.
 
-python3 fabrique.py sortie.plist   -> le raccourci en clair, à faire signer avant de l'ouvrir sur un iPhone.
+python3 fabrique.py sortie.plist         -> envoi par l'app Mail, sans rien toucher ;
+python3 fabrique.py sortie.plist gmail   -> l'app Gmail s'ouvre avec l'e-mail prêt, il reste à toucher la flèche d'envoi.
+Le fichier sort en clair : il faut le faire signer avant de l'ouvrir sur un iPhone.
 L'adresse n'est pas dans le fichier : l'iPhone la demande au moment de l'ajout.
 """
 import plistlib, sys, uuid
@@ -35,6 +37,14 @@ def action(kind, **params):
     return {'WFWorkflowActionIdentifier': 'is.workflow.actions.' + kind, 'WFWorkflowActionParameters': params}
 
 
+def swap(name, source, old, new):
+    return action('text.replace', UUID=uid(name), WFInput=text(out(source, 'Text')), WFReplaceTextFind=old, WFReplaceTextReplace=new, WFReplaceTextRegularExpression=True)
+
+
+def encode(name, source):
+    return action('urlencode', UUID=uid(name), WFEncodeMode='Encode', WFInput=text(source))
+
+
 def find(name, kind, days, **more):
     rows = [
         {'Property': 'Type', 'Operator': 4, 'Removable': False, 'Bounded': True, 'Values': {'Enumeration': {'Value': kind, 'WFSerializationType': 'WFStringSubstitutableState'}}},
@@ -55,7 +65,7 @@ KINDS = [
 PART = {'v': ('valeur', 'Value', False), 'd': ('debut', 'Start Date', True), 'f': ('fin', 'End Date', True), 's': ('source', 'Source', False)}
 
 
-def build():
+def build(gmail=False):
     body = []
     for name, _, days, _, parts in KINDS:
         body.append('#%s %d\n' % (name, days))
@@ -66,12 +76,21 @@ def build():
     now = {'Type': 'CurrentDate', 'Aggrandizements': [FMT]}
     actions = [action('gettext', UUID=uid('adresse'), WFTextActionText='')]
     actions += [find(n, k, d, **more) for n, k, d, more, _ in KINDS]
-    # ne garde que l'adresse : un retour à la ligne tapé derrière suffit à bloquer l'envoi (« Destinataires non valides »)
-    actions.append(action('detect.emailaddress', UUID=uid('destinataire'), WFInput=text(out('adresse', 'Text'))))
-    # un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
-    actions.append(action('gettext', UUID=uid('message'), WFTextActionText=text(*body)))
-    actions.append(action('sendemail', UUID=uid('envoi'), WFSendEmailActionToRecipients={'WFSerializationType': 'WFTextTokenAttachment', 'Value': out('destinataire', 'Email Addresses')},
-                          WFSendEmailActionSubject=text('Coach muscu sante ', now), WFSendEmailActionInputAttachments=text(out('message', 'Text')), WFSendEmailActionShowComposeSheet=False))
+    if gmail:
+        # l'app Gmail peut perdre les retours à la ligne : un « ; » les remplace. L'adresse perd ses espaces et ses retours à la ligne
+        actions += [
+            action('gettext', UUID=uid('message'), WFTextActionText=text(*body)),
+            swap('ligne', 'message', '\\n', ' ; '), swap('destinataire', 'adresse', '\\s', ''),
+            action('gettext', UUID=uid('objet'), WFTextActionText=text('Coach muscu sante ', now)), encode('objet-lien', out('objet', 'Text')), encode('message-lien', out('ligne', 'Updated Text')),
+            action('openurl', UUID=uid('envoi'), WFInput=text('googlegmail:///co?to=', out('destinataire', 'Updated Text'), '&subject=', out('objet-lien', 'URL Encoded Text'), '&body=', out('message-lien', 'URL Encoded Text'))),
+        ]
+    else:
+        # ne garde que l'adresse : un retour à la ligne tapé derrière suffit à bloquer l'envoi (« Destinataires non valides »)
+        actions.append(action('detect.emailaddress', UUID=uid('destinataire'), WFInput=text(out('adresse', 'Text'))))
+        # un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
+        actions.append(action('gettext', UUID=uid('message'), WFTextActionText=text(*body)))
+        actions.append(action('sendemail', UUID=uid('envoi'), WFSendEmailActionToRecipients={'WFSerializationType': 'WFTextTokenAttachment', 'Value': out('destinataire', 'Email Addresses')},
+                              WFSendEmailActionSubject=text('Coach muscu sante ', now), WFSendEmailActionInputAttachments=text(out('message', 'Text')), WFSendEmailActionShowComposeSheet=False))
     return {
         'WFWorkflowClientVersion': '4018.0.4', 'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900',
         'WFWorkflowIcon': {'WFWorkflowIconStartColor': 4282601983, 'WFWorkflowIconGlyphNumber': 59740},
@@ -84,4 +103,4 @@ def build():
 
 if __name__ == '__main__':
     with open(sys.argv[1], 'wb') as f:
-        plistlib.dump(build(), f)
+        plistlib.dump(build(sys.argv[2:] == ['gmail']), f)

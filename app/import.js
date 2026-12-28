@@ -309,7 +309,8 @@ const Imports = (() => {
   const KEY = { poids: 'w', gras: 'bf', pas: 'steps', pouls: 'rhr', sommeil: 'sleep' };
   function parseHealth(text, sent) { // sent : { d, m }, la date et l'heure de l'envoi
     const days = {}, put = (d, k, v) => { if (v >= LIMIT[k][0] && v <= LIMIT[k][1]) (days[d] ??= {})[k] = v; };
-    for (const [, name, span, body] of C.norm(text).replace(/[\\\r]/g, '').replace(/[\u00a0\u202f]/g, ' ').matchAll(/#(poids|gras|pas|pouls|sommeil) (\d+)([^#]*)/g)) {
+    text = C.norm(text); if (/#(?:poids|gras|pas|pouls|sommeil)\s\d+\s;/.test(text)) text = text.replace(/\s+/g, ' ').replace(/ ?; ?/g, '\n'); // écrit par l'app Gmail : un « ; » entre chaque ligne, les retours à la ligne ne comptent pas
+    for (const [, name, span, body] of text.replace(/[\\\r]/g, '').replace(/[\u00a0\u202f]/g, ' ').matchAll(/#(poids|gras|pas|pouls|sommeil) (\d+)([^#]*)/g)) {
       const k = KEY[name], part = n => new RegExp(`@${n}([^@]*)`).exec(body)?.[1].trim() ?? '', lines = s => s.split('\n').map(q => q.trim()).filter(Boolean), from = stamps(part('debut')), n = from.length;
       let v = lines(part('valeur')), src = lines(part('source')); if (v.length !== n && k !== 'sleep') v = part('valeur').match(/\d+(?:[.,]\d+)?/g) || []; // retours à la ligne perdus en route
       if (!n || v.length !== n || from.some(q => !real(q.d))) continue; if (src.length !== n) src = null; // des listes qui ne se correspondent pas : on ne devine pas
