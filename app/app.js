@@ -316,7 +316,7 @@ function doNow(x) { // une carte, un gros bouton. Tout le reste de « Jour » se
 const newRecap = x => { const from = C.addDays(C.monday(x.T), -7); return C.gap(C.monday(x.T), x.T) < 3 && ui('seen')?.w !== from && recap(x, 1).any; }; // du lundi au mercredi, le bilan de la semaine finie attend d'être lu
 const recap = (x, n) => C.recap(x.dd, x.intake, x.L, x.t, x.p.freq, C.addDays(C.monday(x.T), -7 * n), x.T);
 // Le raccourci signé, rangé dans le dépôt : l'iPhone l'ouvre directement dans l'app Raccourcis
-const SHORTCUT = 'https://github.com/kais1212/kais1212/raw/claude/dazzling-brown-o0uckz/raccourci/coach-muscu.shortcut';
+const SHORTCUT = 'https://github.com/kais1212/kais1212/raw/claude/dazzling-brown-o0uckz/raccourci/Coach%20muscu.shortcut';
 const V = {
   jour(x) {
     if (!x.p && loading) return hero('<h1>Chargement de tes données…</h1>', ' talk');
