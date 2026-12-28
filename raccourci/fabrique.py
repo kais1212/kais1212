@@ -76,21 +76,17 @@ def build(gmail=False):
     now = {'Type': 'CurrentDate', 'Aggrandizements': [FMT]}
     actions = [action('gettext', UUID=uid('adresse'), WFTextActionText='')]
     actions += [find(n, k, d, **more) for n, k, d, more, _ in KINDS]
+    # Les retours à la ligne peuvent se perdre en route : un « ; » les remplace. L'adresse perd les siens et ses espaces, sinon « Destinataires non valides ».
+    # Un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
+    actions += [action('gettext', UUID=uid('message'), WFTextActionText=text(*body)), swap('ligne', 'message', '\\n', ' ; '), swap('destinataire', 'adresse', '\\s', '')]
     if gmail:
-        # l'app Gmail peut perdre les retours à la ligne : un « ; » les remplace. L'adresse perd ses espaces et ses retours à la ligne
         actions += [
-            action('gettext', UUID=uid('message'), WFTextActionText=text(*body)),
-            swap('ligne', 'message', '\\n', ' ; '), swap('destinataire', 'adresse', '\\s', ''),
             action('gettext', UUID=uid('objet'), WFTextActionText=text('Coach muscu sante ', now)), encode('objet-lien', out('objet', 'Text')), encode('message-lien', out('ligne', 'Updated Text')),
             action('openurl', UUID=uid('envoi'), WFInput=text('googlegmail:///co?to=', out('destinataire', 'Updated Text'), '&subject=', out('objet-lien', 'URL Encoded Text'), '&body=', out('message-lien', 'URL Encoded Text'))),
         ]
     else:
-        # ne garde que l'adresse : un retour à la ligne tapé derrière suffit à bloquer l'envoi (« Destinataires non valides »)
-        actions.append(action('detect.emailaddress', UUID=uid('destinataire'), WFInput=text(out('adresse', 'Text'))))
-        # un seul texte d'abord : le bloc d'envoi, lui, découpe un message qui contient des listes en autant de morceaux
-        actions.append(action('gettext', UUID=uid('message'), WFTextActionText=text(*body)))
-        actions.append(action('sendemail', UUID=uid('envoi'), WFSendEmailActionToRecipients={'WFSerializationType': 'WFTextTokenAttachment', 'Value': out('destinataire', 'Email Addresses')},
-                              WFSendEmailActionSubject=text('Coach muscu sante ', now), WFSendEmailActionInputAttachments=text(out('message', 'Text')), WFSendEmailActionShowComposeSheet=False))
+        actions.append(action('sendemail', UUID=uid('envoi'), WFSendEmailActionToRecipients={'WFSerializationType': 'WFTextTokenAttachment', 'Value': out('destinataire', 'Updated Text')},
+                              WFSendEmailActionSubject=text('Coach muscu sante ', now), WFSendEmailActionInputAttachments=text(out('ligne', 'Updated Text')), WFSendEmailActionShowComposeSheet=False))
     return {
         'WFWorkflowClientVersion': '4018.0.4', 'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900',
         'WFWorkflowIcon': {'WFWorkflowIconStartColor': 4282601983, 'WFWorkflowIconGlyphNumber': 59740},
