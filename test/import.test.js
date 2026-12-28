@@ -99,20 +99,21 @@ test('e-mail complet du raccourci : mêmes règles que l’export Santé, jamais
   const found = subject => I.parseMails({ threads: [{ messages: [{ id: 'k', subject, snippet: '#poids 4' }] }] }, T); A.deepEqual(found('Coach muscu sante 2026-12-24 08:15'), { n: 1, bare: 0, days: {}, health: [{ id: 'k', d: T, m: 495 }] }); A.equal(found('Coach muscu Santé 24 déc. 2026 à 08:15').health[0].m, 495); for (const s of ['Coach muscu sante', 'Coach muscu sante 2026-12-25 08:15', 'Coach muscu sante 2026-02-31 08:15']) A.deepEqual(found(s).health, [], s);
 });
 test('programme Google : ce que le raccourci envoie arrive dans Gmail, et l’app le lit', () => {
-  const box = [], fil = (subject, body, from = 'moi') => { const t = { id: 'f' + box.length, subject, body, from, at: 'reçu', lu: false, getId: () => t.id, getFirstMessageSubject: () => t.subject, markRead() { t.lu = true; }, moveToArchive() { t.at = 'archivé'; }, moveToTrash() { t.at = 'corbeille'; } }; box.push(t); return t; };
-  const to = [], q = []; let panne = false, ctx = { console: { error() {} }, Utilities: { sleep() {} }, Session: { getEffectiveUser: () => ({ getEmail: () => 'moi@example.com' }) }, ContentService: { createTextOutput: t => t }, GmailApp: {
-    createDraft: (a, s, b) => ({ send: () => { to.push(a); const t = fil(s, b); return { getThread: () => t }; } }),
+  const box = [], jour = 864e5, fil = (subject, body, age = 0, from = 'moi') => { const t = { id: 'f' + box.length, subject, body, from, date: Date.now() - age * jour, at: 'reçu', lu: false, dossier: '', getId: () => t.id, getFirstMessageSubject: () => t.subject, getLastMessageDate: () => new Date(t.date), isInInbox: () => t.at === 'reçu', addLabel(l) { t.dossier = l; }, markRead() { t.lu = true; }, moveToArchive() { t.at = 'archivé'; }, moveToTrash() { t.at = 'corbeille'; } }; box.push(t); return t; };
+  const to = [], q = [], dossiers = []; let panne = false; const ctx = { console: { error() {} }, Utilities: { sleep() {} }, Session: { getEffectiveUser: () => ({ getEmail: () => 'moi@example.com' }) }, ContentService: { createTextOutput: t => t }, GmailApp: {
+    createDraft: (a, s, b) => ({ send: () => { to.push(a); const t = fil(s, b); return { getThread: () => t }; } }), getUserLabelByName: n => dossiers.find(d => d === n) || null, createLabel: n => { dossiers.push(n); return n; },
     search: x => { q.push(x); if (panne) throw Error('Gmail'); return box.filter(t => t.from === 'moi' && t.at !== 'corbeille' && /coach muscu sante/i.test(t.subject)).reverse(); } } };
   require('vm').runInNewContext(require('fs').readFileSync(__dirname + '/../raccourci/google.gs', 'utf8'), ctx);
   const T = O.today, post = o => ctx.doPost({ postData: { contents: JSON.stringify(o) } }), un = b => mail(b).replace(/\n/g, ' ; '), texte = un({ poids: [[81.4, T + ' 08:10']], pas: [[8240, C.addDays(T, -1) + ' 00:04']] });
-  const autres = [fil('Facture', ''), fil('Re: Coach muscu sante', ''), fil('Coach muscu sante ' + T + ' 07:00 à relire', '')], vieux = fil('Coach muscu sante ' + T + ' 07:00', '');
-  A.equal(post({ date: T + ' 08:15', texte }), 'Mesures envoyées'); const neuf = box.at(-1); A.deepEqual(to, ['moi@example.com']); A.deepEqual([neuf.at, neuf.lu, vieux.at], ['archivé', true, 'corbeille']); A.match(q[0], /^from:me /);
+  const autres = [fil('Facture', '', 30), fil('Re: Coach muscu sante', '', 30), fil('Coach muscu sante ' + T + ' 07:00 à relire', '', 30)], vieux = fil('Coach muscu sante ' + T + ' 07:00', '', 7.1), veille = fil('Coach muscu sante ' + T + ' 07:01', '', 6.9);
+  A.equal(post({ date: T + ' 08:15', texte }), 'Mesures envoyées'); const neuf = box.at(-1); A.deepEqual(to, ['moi@example.com']); A.match(q[0], /^from:me /); A.equal(vieux.at, 'corbeille'); // une semaine passée
+  for (const t of [neuf, veille]) A.deepEqual([t.at, t.lu, t.dossier], ['archivé', true, 'Coach']);
   const h = I.parseMails({ threads: [{ messages: [{ id: 'g', subject: neuf.subject, snippet: '' }] }] }, T).health; A.deepEqual(h, [{ id: 'g', d: T, m: 495 }]);
   A.deepEqual(I.parseHealth(neuf.body, h[0]), { [T]: { w: 81.4 }, [C.addDays(T, -1)]: { steps: 8240 } });
   for (const o of [{ date: 'x', texte }, { date: T + ' 08:15', texte: 'bonjour' }, { date: T + ' 08:15' }]) A.equal(post(o), 'Mesures illisibles');
-  A.equal(post({ date: T + ' 08:16', texte: un({}) }), 'Aucune mesure reçue'); A.equal(to.length, 1); A.equal(neuf.at, 'archivé'); // un envoi vide n'efface pas le bon
-  panne = true; A.equal(post({ date: T + ' 09:00', texte }), 'Mesures envoyées'); A.equal(neuf.at, 'archivé'); panne = false; // rangement raté : rien de perdu, refait la fois d'après
-  post({ date: T + ' 10:00', texte }); A.deepEqual(box.filter(t => t.at === 'archivé').map(t => t.subject), ['Coach muscu sante ' + T + ' 10:00']); A.ok(autres.every(t => t.at === 'reçu')); A.match(ctx.doGet(), /prêt/);
+  A.equal(post({ date: T + ' 08:16', texte: un({}) }), 'Aucune mesure reçue'); A.equal(to.length, 1);
+  panne = true; veille.date -= jour; A.equal(post({ date: T + ' 09:00', texte }), 'Mesures envoyées'); A.equal(veille.at, 'archivé'); panne = false; // rangement raté : refait la fois d'après
+  post({ date: T + ' 10:00', texte }); A.equal(veille.at, 'corbeille'); A.deepEqual(dossiers, ['Coach']); A.equal(box.filter(t => t.at === 'archivé').length, 3); A.ok(autres.every(t => t.at === 'reçu' && !t.dossier)); A.match(ctx.doGet(), /prêt/);
 });
 test('texte collé depuis un Raccourci', () => {
   const T = O.today, q = s => I.parseQuick(s, T);
